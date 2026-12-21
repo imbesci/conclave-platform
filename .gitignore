@@ -1,0 +1,10 @@
+.conclave/
+__pycache__/
+.venv/
+.terraform/
+*.tfstate*
+terraform/*.plan
+terraform/terraform.tfvars
+cluster/values/env.yaml
+.pytest_cache/
+.ruff_cache/

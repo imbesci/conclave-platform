@@ -1,0 +1,202 @@
+resource "aws_kms_key" "data" {
+  description         = "${local.name} data at rest (RDS, S3, EFS, Temporal payload codec)"
+  enable_key_rotation = true
+}
+
+# The broker's token-signing key. The private half never leaves KMS; only the broker's role may sign.
+resource "aws_kms_key" "broker" {
+  description              = "${local.name} task-token signing (ES256)"
+  key_usage                = "SIGN_VERIFY"
+  customer_master_key_spec = "ECC_NIST_P256"
+}
+
+resource "aws_db_subnet_group" "main" {
+  name       = local.name
+  subnet_ids = aws_subnet.private[*].id
+}
+
+# Three isolated Aurora Serverless v2 clusters:
+# - "app":      core, agents state and sandbox state (Multi-AZ: 2 instances)
+# - "stores":   data stores (store 1, documents/pgvector, actions outbox)
+# - "temporal": Temporal workflow persistence only, isolated so it never contends with app traffic
+resource "aws_rds_cluster" "db" {
+  for_each                            = toset(["app", "stores", "temporal"])
+  cluster_identifier                  = "${local.name}-${each.key}"
+  engine                              = "aurora-postgresql"
+  engine_version                      = "16.6"
+  master_username                     = "conclave_admin"
+  manage_master_user_password         = true
+  iam_database_authentication_enabled = true
+  db_subnet_group_name                = aws_db_subnet_group.main.name
+  vpc_security_group_ids              = [aws_security_group.rds.id]
+  storage_encrypted                   = true
+  kms_key_id                          = aws_kms_key.data.arn
+  backup_retention_period             = 14
+  deletion_protection                 = var.rds_deletion_protection
+  copy_tags_to_snapshot               = true
+  serverlessv2_scaling_configuration {
+    min_capacity = 0.5
+    max_capacity = 16
+  }
+}
+
+# Primary instance per cluster (preserving original "app" and "stores" resource keys for zero-downtime upgrades).
+resource "aws_rds_cluster_instance" "db" {
+  for_each             = aws_rds_cluster.db
+  identifier           = "${each.value.cluster_identifier}-1"
+  cluster_identifier   = each.value.id
+  instance_class       = "db.serverless"
+  engine               = each.value.engine
+  engine_version       = each.value.engine_version
+  db_subnet_group_name = aws_db_subnet_group.main.name
+}
+
+# Second serverless instance on the app cluster for Multi-AZ high availability.
+resource "aws_rds_cluster_instance" "app_reader" {
+  identifier           = "${aws_rds_cluster.db["app"].cluster_identifier}-2"
+  cluster_identifier   = aws_rds_cluster.db["app"].id
+  instance_class       = "db.serverless"
+  engine               = aws_rds_cluster.db["app"].engine
+  engine_version       = aws_rds_cluster.db["app"].engine_version
+  db_subnet_group_name = aws_db_subnet_group.main.name
+}
+
+resource "aws_s3_bucket" "artifacts" {
+  bucket = "${local.name}-artifacts-${data.aws_caller_identity.me.account_id}"
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.data.arn
+    }
+    bucket_key_enabled = true
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "artifacts" {
+  bucket                  = aws_s3_bucket.artifacts.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# Backstop bucket policy: require TLS and deny object access from any IAM principal outside Conclave's data/sandbox/edge roles.
+resource "aws_s3_bucket_policy" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [aws_s3_bucket.artifacts.arn, "${aws_s3_bucket.artifacts.arn}/*"]
+        Condition = { Bool = { "aws:SecureTransport" = "false" } }
+      },
+      {
+        Sid       = "DenyNonConclaveObjectAccess"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:GetObject", "s3:PutObject"]
+        Resource  = "${aws_s3_bucket.artifacts.arn}/*"
+        Condition = {
+          ArnNotLike = {
+            "aws:PrincipalArn" = [
+              aws_iam_role.workload["data"].arn,
+              "${aws_iam_role.workload["data"].arn}/*",
+              aws_iam_role.workload["sandbox"].arn,
+              "${aws_iam_role.workload["sandbox"].arn}/*",
+              aws_iam_role.workload["edge"].arn,
+              "${aws_iam_role.workload["edge"].arn}/*",
+            ]
+          }
+        }
+      },
+    ]
+  })
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  rule {
+    id     = "expire"
+    status = "Enabled"
+    filter {}
+    expiration { days = 180 }
+  }
+}
+
+# Audit: token mints, reads and approvals exported here, write-once for seven years.
+resource "aws_s3_bucket" "audit" {
+  bucket              = "${local.name}-audit-${data.aws_caller_identity.me.account_id}"
+  object_lock_enabled = true
+}
+
+resource "aws_s3_bucket_object_lock_configuration" "audit" {
+  bucket = aws_s3_bucket.audit.id
+  rule {
+    default_retention {
+      mode  = var.audit_object_lock_mode
+      years = var.audit_object_lock_years
+    }
+  }
+}
+
+resource "aws_s3_bucket_versioning" "audit" {
+  bucket = aws_s3_bucket.audit.id
+  versioning_configuration { status = "Enabled" }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "audit" {
+  bucket = aws_s3_bucket.audit.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.data.arn
+    }
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "audit" {
+  bucket                  = aws_s3_bucket.audit.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_policy" "audit" {
+  bucket = aws_s3_bucket.audit.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [aws_s3_bucket.audit.arn, "${aws_s3_bucket.audit.arn}/*"]
+        Condition = { Bool = { "aws:SecureTransport" = "false" } }
+      },
+    ]
+  })
+}
+
+# Each agent task's Pi Durable storage.
+resource "aws_efs_file_system" "harness" {
+  encrypted       = true
+  kms_key_id      = aws_kms_key.data.arn
+  throughput_mode = "elastic"
+}
+
+resource "aws_efs_mount_target" "harness" {
+  count           = length(local.azs)
+  file_system_id  = aws_efs_file_system.harness.id
+  subnet_id       = aws_subnet.private[count.index].id
+  security_groups = [aws_security_group.efs.id]
+}

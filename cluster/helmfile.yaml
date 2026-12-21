@@ -1,0 +1,112 @@
+# Installs Conclave onto the EKS cluster Terraform made, in order. Fill cluster/values/env.yaml from `terraform output`.
+#   helmfile -f cluster/helmfile.yaml apply
+# Agent Sandbox's CRDs and controller come first: make agent-sandbox (kubectl apply of the pinned release).
+environments:
+  default:
+    values: [values/env.yaml]
+---
+repositories:
+  - name: eks
+    url: https://aws.github.io/eks-charts
+  - name: temporal
+    url: https://go.temporal.io/helm-charts
+  - name: open-telemetry
+    url: https://open-telemetry.github.io/opentelemetry-helm-charts
+
+releases:
+  - name: aws-load-balancer-controller
+    namespace: kube-system
+    chart: eks/aws-load-balancer-controller
+    values:
+      - clusterName: {{ .Values.clusterName }}
+        vpcId: {{ .Values.vpcId }}
+        serviceAccount: { name: aws-load-balancer-controller }
+
+  - name: efs-storage-class
+    namespace: kube-system
+    chart: ./charts/efs-storage-class
+    values: [{ fileSystemId: {{ .Values.harnessEfsId }} }]
+
+  - name: otel-collector
+    namespace: observability
+    createNamespace: true
+    chart: open-telemetry/opentelemetry-collector
+    values: [values/otel-collector.yaml]
+
+  - name: temporal
+    namespace: temporal
+    createNamespace: true
+    chart: temporal/temporal
+    values: [values/temporal.yaml]
+    set:
+      - { name: server.config.persistence.default.sql.host, value: {{ .Values.temporalDbEndpoint }} }
+      - { name: server.config.persistence.visibility.sql.host, value: {{ .Values.temporalDbEndpoint }} }
+
+  - name: conclave-core
+    namespace: core
+    createNamespace: true
+    chart: ../../conclave-core/deploy/helm/conclave-core
+    values:
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-core", tag: {{ .Values.imageTag }} }
+        database: { host: {{ .Values.appDbEndpoint }}, adminSecret: conclave-app-admin }
+        broker: { kmsKeyId: {{ .Values.brokerKmsKeyId }} }
+        audit: { base: s3://{{ .Values.auditBucket }}/worm }
+        seed:
+          enabled: {{ if hasKey .Values "seedEnabled" }}{{ .Values.seedEnabled }}{{ else }}false{{ end }}
+          image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values.imageTag }} }
+
+  - name: conclave-data
+    namespace: data
+    createNamespace: true
+    chart: ../../conclave-data/deploy/helm/conclave-data
+    needs: [core/conclave-core]
+    values:
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values.imageTag }} }
+        aws: { region: {{ .Values.region | default "us-east-1" }} }
+        stores: { host: {{ .Values.storesDbEndpoint }} }
+        artifacts: { base: s3://{{ .Values.artifactBucket }}/artifacts }
+        embedder: {{ .Values.embedder | default "bedrock" }}
+        crmMock:
+          enabled: {{ if hasKey .Values "crmMockEnabled" }}{{ .Values.crmMockEnabled }}{{ else }}false{{ end }}
+        relay:
+          mode: {{ .Values.relayMode | default "ses" }}
+        seed:
+          enabled: {{ if hasKey .Values "seedEnabled" }}{{ .Values.seedEnabled }}{{ else }}false{{ end }}
+
+  - name: conclave-sandbox
+    namespace: sandbox
+    createNamespace: true
+    chart: ../../conclave-sandbox/deploy/helm/conclave-sandbox
+    needs: [core/conclave-core]
+    values:
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-sandbox-mcp", tag: {{ .Values.imageTag }} }
+        aws: { region: {{ .Values.region | default "us-east-1" }} }
+        executor: { image: "{{ .Values.ecrRegistry }}/conclave-executor:{{ .Values.imageTag }}" }
+        stateDb: { host: {{ .Values.appDbEndpoint }} }
+        artifacts: { base: s3://{{ .Values.artifactBucket }}/artifacts }
+        securityGroups: { executor: {{ .Values.executorSecurityGroup }}, egressProxy: {{ .Values.egressProxySecurityGroup }} }
+        egress: { fargateSubnetCidrs: {{ toJson .Values.sandboxSubnetCidrs }} }
+
+  - name: conclave-agents
+    namespace: agents
+    createNamespace: true
+    chart: ../../conclave-agents/deploy/helm/conclave-agents
+    needs: [core/conclave-core, data/conclave-data, sandbox/conclave-sandbox, temporal/temporal]
+    values:
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-agents", tag: {{ .Values.imageTag }} }
+        aws: { region: {{ .Values.region | default "us-east-1" }} }
+        db: { url: postgresql://conclave_agents@{{ .Values.appDbEndpoint }}:5432/conclave_agents }
+        temporal: { kmsKeyId: {{ .Values.dataKmsKeyId }} }
+        {{ if hasKey .Values "model" }}model: {{ toYaml .Values.model | nindent 10 }}{{ end }}
+
+  - name: conclave-edge
+    namespace: edge
+    createNamespace: true
+    chart: ../../conclave-edge/deploy/helm/conclave-edge
+    needs: [core/conclave-core, agents/conclave-agents]
+    values:
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-edge", tag: {{ .Values.imageTag }} }
+        aws: { region: {{ .Values.region | default "us-east-1" }} }
+        host: {{ .Values.host }}
+        certificateArn: {{ .Values.certificateArn }}
+        oidc: {{ toYaml .Values.oidc | nindent 10 }}

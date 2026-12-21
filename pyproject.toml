@@ -1,0 +1,20 @@
+[project]
+name = "conclave-platform"
+version = "0.1.0"
+description = "Conclave platform: infrastructure, cluster install, the local stack and end-to-end tests"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = ["pytest>=8.3", "httpx>=0.28", "ruff>=0.8"]
+
+[tool.pytest.ini_options]
+testpaths = ["e2e"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"

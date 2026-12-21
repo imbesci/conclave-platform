@@ -1,0 +1,33 @@
+# Temporal on its dedicated Aurora cluster (`temporal` in terraform/data.tf; databases temporal and temporal_visibility).
+# Run `./scripts/bootstrap-rds-secrets.sh` before `make cluster` to create the databases and `temporal-db` Secret.
+server:
+  replicaCount: 2
+  config:
+    persistence:
+      default:
+        driver: sql
+        sql:
+          {
+            driver: postgres12,
+            port: 5432,
+            database: temporal,
+            user: conclave_admin,
+            existingSecret: temporal-db,
+          }
+      visibility:
+        driver: sql
+        sql:
+          {
+            driver: postgres12,
+            port: 5432,
+            database: temporal_visibility,
+            user: conclave_admin,
+            existingSecret: temporal-db,
+          }
+cassandra: { enabled: false }
+mysql: { enabled: false }
+postgresql: { enabled: false }
+elasticsearch: { enabled: false }
+prometheus: { enabled: false }
+grafana: { enabled: false }
+web: { enabled: true }

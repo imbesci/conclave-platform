@@ -1,0 +1,32 @@
+# One collector for every Conclave service. Traces carry ids and metadata only; the redaction processor drops any
+# attribute that could hold content (prompts, completions, tool arguments or results) as a second line of defence.
+mode: deployment
+serviceAccount:
+  create: true
+  name: otel-collector
+image: { repository: otel/opentelemetry-collector-contrib }
+config:
+  receivers:
+    otlp:
+      protocols:
+        { http: { endpoint: 0.0.0.0:4318 }, grpc: { endpoint: 0.0.0.0:4317 } }
+  processors:
+    batch: {}
+    redaction:
+      allow_all_keys: true
+      blocked_key_patterns:
+        - "gen_ai\\.(input|output)\\.messages"
+        - "gen_ai\\.(prompt|completion).*"
+        - "gen_ai\\.tool\\.call\\.(arguments|result)"
+        - ".*\\.(body|content|text)$"
+      summary: info
+  exporters:
+    awsxray: {}
+  service:
+    pipelines:
+      traces:
+        {
+          receivers: [otlp],
+          processors: [redaction, batch],
+          exporters: [awsxray],
+        }

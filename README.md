@@ -1,0 +1,91 @@
+# conclave-platform
+
+How Conclave runs: on one machine for development, and on AWS for real. Also the end-to-end tests that check the
+access rule holds through every layer.
+
+| Repo | Namespace | What it is |
+|---|---|---|
+| [conclave-core](https://github.com/imbesci/conclave-core) | `core` | Labels and scope, spaces and epochs, tasks, the credential broker, approvals, the shared MCP kit |
+| [conclave-data](https://github.com/imbesci/conclave-data) | `data` | MCP servers for the warehouse, documents, CRM and actions |
+| [conclave-sandbox](https://github.com/imbesci/conclave-sandbox) | `sandbox`, `sandboxes` | Sandbox MCP tools on Agent Sandbox warm pools (Fargate) |
+| [conclave-agents](https://github.com/imbesci/conclave-agents) | `agents` | Pi Durable harnesses supervised by Temporal |
+| [conclave-edge](https://github.com/imbesci/conclave-edge) | `edge` | The web app and the API browsers call |
+| conclave-platform | | Terraform, the cluster install, the local stack, end-to-end tests |
+
+Clone all six side by side.
+
+## Local
+
+```sh
+docker compose up -d postgres        # or any Postgres 16 with pgvector on :5432, trust auth
+make up                              # migrate, seed the demo firm, start all 14 processes
+open http://localhost:8080           # sign in as ana, ben, chloe or dana
+make e2e
+make down
+```
+
+`make up` runs `local/stack.py`, which uses only the standard library. It starts Temporal's dev server, core
+(session, policy, broker), the data servers and the CRM mock, the outbox relay, sandbox-mcp on the local backend,
+the agent worker and API, and the edge. Logs, files, the outbox mailbox and agent storage go in `.conclave/`. Models
+are scripted by default; set `CONCLAVE_MODEL_PROVIDER=bedrock` (with AWS credentials) to use Claude on Bedrock.
+
+### The demo firm
+
+| Person | Groups |
+|---|---|
+| Ana Reyes | research, credit, deal-falcon |
+| Ben Okafor | research, credit, wealth-clients |
+| Chloe Park | research, equities |
+| Dana Wu | research, credit, deal-falcon (behind the information barrier) |
+
+Records only some people may see carry canary strings: Falcon `CANARY-FALCON-7731`, wealth `CANARY-WEALTH-4410`,
+equities `CANARY-EQ-2209`.
+
+### End-to-end tests (`e2e/`)
+
+Through the edge, as real people:
+
+- In Ana and Ben's room the agents use research and credit data and their shared client notes. Every canary, and
+  every record or note only one of them can see, stays out.
+- Each personal workspace sees its owner's own data.
+- A room is invisible to people outside it.
+- An email waits for the requester's approval, the other person can't approve it, and it is sent once.
+- An email to someone who can't read the sources is refused before anyone is asked to approve it.
+- A division space's scope comes from its policy: per-person client notes never appear there.
+- The lead can run code in a sandbox.
+
+## AWS
+
+See the full step-by-step deployment, POC seeding, verification, and test-environment teardown runbook in **[AWS_DEPLOY.md](AWS_DEPLOY.md)**.
+
+Quick summary:
+
+```sh
+make tf-plan && make tf-apply                                # VPC, EKS, Aurora x3, ECR, S3, KMS, EFS, Pod Identity
+# Build & push all 6 images to ECR (see AWS_DEPLOY.md Step 2)
+make agent-sandbox                                           # Agent Sandbox CRDs and controller
+./scripts/bootstrap-rds-secrets.sh                           # Aurora DBs, conclave_agents IAM role, K8s secrets
+cp cluster/values/env.example.yaml cluster/values/env.yaml   # fill from `terraform -chdir=terraform output`
+make cluster                                                 # helmfile: LB controller, OTel, Temporal, the 5 Conclave charts
+```
+
+What Terraform builds (`terraform/`):
+
+- **Network.** Private subnets for nodes and pods; separate sandbox subnets with no route out of the VPC; VPC
+  endpoints for STS, KMS, Secrets Manager, Bedrock, ECR, EKS, EFS, logs, X-Ray, SMTP and S3. The sandbox subnets
+  reach only ECR (this account's registries) and an S3 endpoint that serves nothing but ECR's image layers.
+- **EKS.** Private API endpoint by default (optional IP-restricted public CIDR for test environments), secrets
+  encrypted with KMS, EC2 nodes with instance metadata closed to pods, VPC CNI NetworkPolicy + security groups for
+  pods, and a Fargate profile for the `sandboxes` namespace.
+- **Sandbox network.** Executor security group: outbound only to the egress proxy (plus image pulls), inbound
+  only kubelet from the control plane. Fargate doesn't enforce NetworkPolicy, so this is the wall.
+- **Data.** Three Aurora PostgreSQL 16.6 Serverless v2 clusters (`app` Multi-AZ for core, agents and sandbox state;
+  `stores` for the data stores + pgvector; `temporal` for Temporal workflow persistence), IAM authentication for
+  every service user; an artifact bucket (KMS, private, 180-day expiry); an audit bucket with seven-year Object Lock
+  in compliance mode (configurable to `GOVERNANCE` for disposable test environments); EFS for Pi Durable task storage.
+- **Keys.** The broker's ES256 signing key lives in KMS (`ECC_NIST_P256`, sign only); only core's role may use it.
+  Temporal workflow payloads are envelope-encrypted with the KMS data key.
+- **Identity.** One Pod Identity role per workload, each with only its own database user, bucket access, Bedrock
+  models or signing key.
+
+CI runs `terraform fmt`, `init -backend=false`, `validate`, `ruff check`, and `helm lint`.
