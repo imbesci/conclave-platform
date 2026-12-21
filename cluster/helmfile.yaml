@@ -17,6 +17,7 @@ releases:
   - name: aws-load-balancer-controller
     namespace: kube-system
     chart: eks/aws-load-balancer-controller
+    version: 1.13.0
     values:
       - clusterName: {{ .Values.clusterName }}
         vpcId: {{ .Values.vpcId }}
@@ -37,10 +38,11 @@ releases:
     namespace: temporal
     createNamespace: true
     chart: temporal/temporal
+    version: 1.10.0
     values: [values/temporal.yaml]
     set:
-      - { name: server.config.persistence.default.sql.host, value: {{ .Values.temporalDbEndpoint }} }
-      - { name: server.config.persistence.visibility.sql.host, value: {{ .Values.temporalDbEndpoint }} }
+      - { name: server.config.persistence.datastores.default.sql.connectAddr, value: "{{ .Values.temporalDbEndpoint }}:5432" }
+      - { name: server.config.persistence.datastores.visibility.sql.connectAddr, value: "{{ .Values.temporalDbEndpoint }}:5432" }
 
   - name: conclave-core
     namespace: core
