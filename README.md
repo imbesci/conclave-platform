@@ -14,6 +14,86 @@ access rule holds through every layer.
 
 Clone all six side by side.
 
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Edge["1. Entry & Edge Plane (ns: edge · conclave-edge)"]
+    direction LR
+    UI["Angular 22 SPA + Internal OIDC ALB"]
+    Bridge["Teams & Slack Bridge (HMAC-SHA256)"]
+    EdgeAPI["conclave-edge-api (SSE, Citations, Lineage, Approvals)"]
+    UI --> EdgeAPI
+    Bridge --> EdgeAPI
+  end
+
+  subgraph Core["2. Control Plane (ns: core · conclave-core)"]
+    direction TB
+    Session["conclave-session (Spaces, Epochs, Barriers, SCIM, Approvals, Citations)"]
+    Policy["conclave-policy (Cedar, Label Intersection, Flow-Check)"]
+    Broker["conclave-broker (5-min ES256 KMS Task Tokens)"]
+  end
+
+  subgraph Agents["3. Durable Agent Plane (ns: agents, temporal · conclave-agents)"]
+    direction TB
+    AgentsAPI["conclave-agents-api (Workflows & Playbook Schedules)"]
+    Temporal["Temporal Server + KMS Codec (AES-256-GCM)"]
+    Worker["conclave-agents-worker (Pi Durable + Bedrock Claude)"]
+    AgentsAPI --> Temporal --> Worker
+  end
+
+  subgraph Data["4. Labeled Data Plane (ns: data · conclave-data)"]
+    direction LR
+    Store1["store1-mcp (SQL + Forced RLS)"]
+    Docs["docs-mcp (pgvector Markdown & PDFs + Page RLS)"]
+    CRM["crm-mcp (Per-User ACL Notes)"]
+    Actions["actions-mcp + relay (Flow-Check + Multi-Stage Approvals)"]
+  end
+
+  subgraph Sandbox["5. Isolated Sandbox Plane (ns: sandbox, sandboxes · conclave-sandbox)"]
+    direction TB
+    SandboxMCP["conclave-sandbox-mcp + Reaper (.xlsx / .pptx / .pdf Export Scan)"]
+    Fargate["Fargate MicroVM Warm Pool (Routeless Subnets, No DNS/IMDS)"]
+    Envoy["Envoy Egress Proxy (172.20.255.128:3128)"]
+    SandboxMCP --> Fargate --> Envoy
+  end
+
+  subgraph AWS["6. AWS Infrastructure Backbone (conclave-platform)"]
+    direction LR
+    Aurora["3x Aurora PG 16.6 (app, stores, temporal)"]
+    KMS["AWS KMS (Broker ES256, Data Envelope, EKS)"]
+    S3["S3 Artifacts (180d) + 7-yr WORM Audit"]
+    BedrockEFS["Amazon Bedrock (Claude + Titan v2) & EFS"]
+    OTel["OTel Collector -> AWS X-Ray (Redacted)"]
+  end
+
+  EdgeAPI -- "Projected K8s SA JWT (conclave-internal)" --> Session
+  EdgeAPI -- "Projected K8s SA JWT" --> AgentsAPI
+  Worker -- "Mint Tool Token" --> Broker
+  Worker -- "Broker ES256 JWT + Live Guard" --> Data
+  Worker -- "Broker ES256 JWT + Live Guard" --> SandboxMCP
+  Data --> Policy
+  SandboxMCP --> Policy
+  Core --> Aurora
+  Core --> KMS
+  Core --> S3
+  Agents --> Aurora
+  Agents --> BedrockEFS
+  Agents --> KMS
+  Data --> Aurora
+  Data --> S3
+  Data --> BedrockEFS
+  SandboxMCP --> Aurora
+  SandboxMCP --> S3
+  EdgeAPI -. "S3 Artifact Download" .-> S3
+```
+
+**Core security invariants:**
+- **Room intersection & epochs:** Agents see only the intersection (`∩`) of everyone in a private room; member joins or SCIM revocations bump the epoch and hide pre-join history.
+- **Zero-god-mode tiers:** `platform_admin`, `compliance_admin`, and `division_admin` are strictly separated; no admin can read private rooms.
+- **Zero raw credentials:** Agents and Fargate sandboxes never hold DB passwords or API keys—only 5-minute KMS-signed, single-tool task JWTs.
+- **Live Click-to-Verify:** Every citation chip (SQL row, PDF page, CRM note, sandbox cell) is re-checked live against `viewer_permitted`.
+
 ## Local
 
 ```sh
