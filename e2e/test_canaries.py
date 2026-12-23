@@ -769,16 +769,33 @@ def test_feature5_citations_deliverables_and_teams_bridge(stack_is_up):
     art_bytes = ben.get(f"/api/artifacts/{art_ids[0]}")
     assert art_bytes.status_code == 200, art_bytes.text
     with zipfile.ZipFile(io.BytesIO(art_bytes.content)) as zf:
-        assert {"xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml", "docProps/custom.xml"}.issubset(set(zf.namelist()))
+        znames = set(zf.namelist())
+        assert {"xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml", "docProps/custom.xml"}.issubset(znames)
         assert 'fullCalcOnLoad="1"' in zf.read("xl/workbook.xml").decode("utf-8")
         s1 = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
         assert "<f>SUM(" in s1, "expected live Excel SUM formula in financial model"
-        s2 = zf.read("xl/worksheets/sheet2.xml").decode("utf-8")
+        s2 = zf.read("xl/worksheets/sheet2.xml").decode("utf-8") + (
+            zf.read("xl/sharedStrings.xml").decode("utf-8") if "xl/sharedStrings.xml" in znames else ""
+        )
         assert "CONCLAVE VERIFIED" in s2
         custom = zf.read("docProps/custom.xml").decode("utf-8")
-        assert "ConclaveSpaceId" in custom and sp in custom
+        assert "ConclaveSpaceId" in custom and sp in custom and "extend-hq/duke-sheets" in custom
     # Outsider Chloe cannot download the room's .xlsx deliverable!
     assert chloe.get(f"/api/artifacts/{art_ids[0]}").status_code == 404
+
+    # Generate a board-ready .docx Word deliverable via Extend-HQ extend-pages and verify OOXML + provenance + isolation!
+    t_docx = ask("ana", sp, "Generate a Word docx deliverable for Northwind")
+    msg_docx = wait_for("ana", sp, t_docx)
+    docx_arts = msg_docx["body"].get("artifacts") or []
+    assert docx_arts, f"expected .docx artifact on message: {msg_docx}"
+    docx_resp = ben.get(f"/api/artifacts/{docx_arts[0]}")
+    assert docx_resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(docx_resp.content)) as zf:
+        dnames = set(zf.namelist())
+        assert {"word/document.xml", "docProps/custom.xml"}.issubset(dnames)
+        dcustom = zf.read("docProps/custom.xml").decode("utf-8")
+        assert "ConclaveSpaceId" in dcustom and sp in dcustom and "extend-hq/extend-pages" in dcustom
+    assert chloe.get(f"/api/artifacts/{docx_arts[0]}").status_code == 404
 
     # Also generate a board-ready .pdf IC memo deliverable and verify %PDF-1.4 + WinAnsiEncoding + watermark!
     t_pdf = ask("ana", sp, "Generate a PDF IC memo deliverable for Northwind")
