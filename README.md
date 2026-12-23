@@ -14,6 +14,21 @@ access rule holds through every layer.
 
 Clone all six side by side.
 
+## Features
+
+- **Multiplayer Human + Agent Workspaces:** Collaborate live with teammates and specialist agents (`lead`, `analyst`, `researcher`, `reviewer`) across **Personal** workspaces, **Private** multi-person rooms, and policy-scoped **Division** spaces with real-time SSE streaming, live run steering, and cancellation.
+- **Dynamic Room Entitlement Intersection & Epochs:** Agents in a private room automatically narrow to the exact intersection (`∩`) of what *every* member is permitted to see (`all_of` / `any_of` labels enforced via forced PostgreSQL Row-Level Security). Adding or removing a member—or revoking a group via SCIM—advances the space epoch, hides pre-join history from newcomers, and terminates in-flight tokens immediately.
+- **Information Barriers & Time-Boxed Wall-Crossings:** Enforces Chinese-wall barriers between conflicting teams (with anti-oracle neutral directory checks) and supports Compliance-approved, time-limited wall-crossing exceptions.
+- **Zero-God-Mode Tiered Governance:** Separates `platform_admin`, `compliance_admin`, and `division_admin` roles with strict privilege boundaries—no admin can read private rooms or personal workspaces. Includes emergency fail-closed kill switches (`actions_frozen`), live connector enable/disable, and SCIM v2 user/group provisioning.
+- **Zero Raw Credentials (KMS Broker):** Agents and sandboxes never see database passwords or API keys. `conclave-broker` mints 5-minute, single-server, single-tool ES256 JWTs signed inside AWS KMS (`ECC_NIST_P256`), re-checked live by MCP guards on every call.
+- **Click-to-Verify Citations & Lineage DAG:** Every source chip opens a live-verified drawer showing the exact SQL warehouse row/aggregate, highlighted Markdown passage or **1-indexed PDF page**, CRM note, or Python sandbox cell—re-checked against `viewer_permitted` at inspect time—alongside a full task provenance DAG.
+- **Labeled Data Plane & Multi-Page PDF Ingestion:** Out-of-the-box MCP servers for structured SQL (`store1-mcp`), `pgvector` semantic search over Markdown and multi-page PDFs with page tracking (`docs-mcp`), per-user ACL client notes (`crm-mcp`, suppressed in policy-scoped division spaces), and flow-checked outbound actions (`actions-mcp` + outbox relay).
+- **Isolated MicroVM / Docker Sandboxes & Board-Ready Deliverables:** Executes agent-written Python inside routeless AWS Fargate microVM warm pools (or locked-down `--network=none` Docker containers locally) with allowlisted Envoy egress, tar-bomb/symlink/secret-regex export scanning, and templates for watermarked `.xlsx` financial models (with live formulas), `.pptx` decks, and `.pdf` IC memos.
+- **Taint Tracking, Outbound Flow-Checks & Multi-Stage Approvals:** Tracks every label an agent reads into a task taint ledger, blocks outbound emails/shares to unauthorized recipients before approval is even requested, and supports declarative multi-stage approval policies (e.g., requester → Compliance) with zero-worker-hold Temporal sleep.
+- **Microsoft Teams & Slack Channel Bridge:** Binds division or private spaces to Teams/Slack channels with HMAC-SHA256 replay-protected webhooks, self-confirmed user links, live flow-checked answer delivery, and interactive Adaptive Cards v1.5 / Slack Block Kit multi-stage approvals.
+- **Scheduled Playbooks & Diff Alerts:** Recurring division and global playbooks powered by KMS-encrypted Temporal Schedules (`AES-256-GCM`) with metric/bullet diffing, configurable materiality thresholds, and Inbox delta alerts.
+- **Immutable Audit & Enterprise AWS Infrastructure:** 7-year S3 Object Lock WORM audit trail, redacted OpenTelemetry → AWS X-Ray tracing, private EKS 1.34 + 3× Aurora PostgreSQL 16.6 Serverless v2 (RDS IAM auth) + EKS Pod Identity + VPC CNI default-deny NetworkPolicies, plus opt-in POC seed Jobs and a 15-test end-to-end canary suite.
+
 ## Architecture
 
 ```mermaid
