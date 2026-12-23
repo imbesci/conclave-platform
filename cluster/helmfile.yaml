@@ -109,6 +109,7 @@ releases:
     values:
       - image: { repository: "{{ .Values.ecrRegistry }}/conclave-edge", tag: {{ .Values.imageTag }} }
         aws: { region: {{ .Values.region | default "us-east-1" }} }
+        artifacts: { base: s3://{{ .Values.artifactBucket }}/artifacts }
         host: {{ .Values.host }}
         certificateArn: {{ .Values.certificateArn }}
         oidc: {{ toYaml .Values.oidc | nindent 10 }}

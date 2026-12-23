@@ -52,7 +52,8 @@ locals {
       namespace = "edge", service_account = "conclave-edge-api"
       statements = [
         { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${local.artifacts}/*"] },
-        { Effect = "Allow", Action = ["kms:Decrypt"], Resource = [aws_kms_key.data.arn] },
+        { Effect = "Allow", Action = ["s3:PutObject", "s3:DeleteObject"], Resource = ["${local.artifacts}/artifacts/*/uploads/*"] },
+        { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = [aws_kms_key.data.arn] },
       ]
     }
     otel = {

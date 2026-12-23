@@ -951,3 +951,181 @@ def test_seed_pdfs_page_citations_and_isolation(stack_is_up):
     assert ev.get("text")
     # Outsider (chloe) cannot inspect the PDF citation!
     assert client("chloe").get("/api/citations", params=cite_params).status_code == 404
+
+
+def _e2e_pdf(pages: list[str]) -> bytes:
+    objs: list[bytes] = []
+    kids: list[str] = []
+    for text in pages:
+        esc = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        stream = f"BT /F1 12 Tf 72 720 Td ({esc}) Tj ET\n".encode("latin-1")
+        cid = 4 + len(objs)
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"endstream")
+        pid = 4 + len(objs)
+        kids.append(f"{pid} 0 R")
+        objs.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {cid} 0 R >>".encode()
+        )
+    all_objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Count {len(kids)} /Kids [{' '.join(kids)}] >>".encode(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        *objs,
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offs = [0]
+    for i, obj in enumerate(all_objs, 1):
+        offs.append(len(out))
+        out += f"{i} 0 obj\n".encode() + obj + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(all_objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offs[1:]:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(all_objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+def _ws_collect_frames(host: str, port: int, path: str, stop_ev, out: list[dict]) -> None:
+    """Minimal stdlib RFC6455 text-frame client so e2e tests live WebSocket streaming with zero extra deps."""
+    import base64
+    import socket
+    import struct
+
+    sock = socket.create_connection((host, port), timeout=5)
+    sock.settimeout(0.5)
+    key = base64.b64encode(os.urandom(16)).decode()
+    req = (
+        f"GET {path} HTTP/1.1\r\n"
+        f"Host: {host}:{port}\r\n"
+        f"Upgrade: websocket\r\n"
+        f"Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        f"Sec-WebSocket-Version: 13\r\n\r\n"
+    ).encode()
+    sock.sendall(req)
+    buf = bytearray()
+    while b"\r\n\r\n" not in buf:
+        chunk = sock.recv(4096)
+        if not chunk:
+            sock.close()
+            return
+        buf.extend(chunk)
+    header_end = buf.index(b"\r\n\r\n") + 4
+    buf = buf[header_end:]
+
+    def read_exact(n: int) -> bytes | None:
+        while len(buf) < n:
+            if stop_ev.is_set():
+                return None
+            try:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    return None
+                buf.extend(chunk)
+            except TimeoutError:
+                continue
+        res = bytes(buf[:n])
+        del buf[:n]
+        return res
+
+    try:
+        while not stop_ev.is_set():
+            hdr = read_exact(2)
+            if not hdr:
+                break
+            opcode = hdr[0] & 0x0F
+            length = hdr[1] & 0x7F
+            if length == 126:
+                ext = read_exact(2)
+                if not ext:
+                    break
+                length = struct.unpack("!H", ext)[0]
+            elif length == 127:
+                ext = read_exact(8)
+                if not ext:
+                    break
+                length = struct.unpack("!Q", ext)[0]
+            payload = read_exact(length)
+            if payload is None:
+                break
+            if opcode == 0x8:
+                break
+            if opcode == 0x1:
+                try:
+                    out.append(json.loads(payload.decode("utf-8")))
+                except json.JSONDecodeError:
+                    pass
+    finally:
+        sock.close()
+
+
+def test_in_room_file_upload_citations_and_live_streaming_e2e(stack_is_up):
+    """End-to-end: upload a multi-page PDF into a room, attach it to a run, receive real-time WebSocket
+    activity & token stream frames, verify Click-to-Verify page citations, and enforce epoch isolation."""
+    import threading
+    from urllib.parse import urlparse
+
+    space = room("ana", ["ben"])
+    pdf_bytes = _e2e_pdf([
+        "Page 1 Zephyr Holdings Acquisition Term Sheet 4.2x Leverage",
+        "Page 2 Zephyr Revolving Facility 85M Undrawn Liquidity",
+    ])
+    up = client("ana").post(
+        f"/api/spaces/{space}/files",
+        files={"file": ("zephyr-term-sheet.pdf", pdf_bytes, "application/pdf")},
+        data={"post_message": "true", "caption": "Sharing Zephyr term sheet"},
+    )
+    assert up.status_code == 201, up.text
+    art_id = up.json()["artifact_id"]
+    assert up.json()["page_count"] == 2
+
+    # Start WebSocket listener as Ben before launching the agent run with the attached PDF.
+    parsed = urlparse(EDGE)
+    ws_frames: list[dict] = []
+    stop_ws = threading.Event()
+    ws_thread = threading.Thread(
+        target=_ws_collect_frames,
+        args=(parsed.hostname or "localhost", parsed.port or 8080, f"/api/spaces/{space}/live?as=ben", stop_ws, ws_frames),
+        daemon=True,
+    )
+    ws_thread.start()
+    time.sleep(0.35)
+
+    try:
+        r = client("ana").post(
+            f"/api/spaces/{space}/runs",
+            json={"prompt": "Summarize the attached Zephyr term sheet leverage and liquidity", "artifact_ids": [art_id]},
+        )
+        assert r.status_code == 201, r.text
+        tid = r.json()["task_id"]
+        msg = wait_for("ben", space, tid)
+    finally:
+        time.sleep(0.25)
+        stop_ws.set()
+        ws_thread.join(timeout=3)
+
+    # 1. Verify agent cited the uploaded room PDF & Click-to-Verify returns page number + downloadable file.
+    rf_src = next(
+        (s for s in msg["body"].get("sources", []) if s["server"] == "room_files" and s["object_ref"].startswith(f"{art_id}#")),
+        None,
+    )
+    assert rf_src is not None, f"expected room_files citation in sources={msg['body'].get('sources')}"
+    cite_params = {"server": "room_files", "object_ref": rf_src["object_ref"], "message_id": msg["message_id"]}
+    cit = client("ben").get("/api/citations", params=cite_params)
+    assert cit.status_code == 200, cit.text
+    assert cit.json()["evidence"]["page"] in (1, 2)
+    assert any(a["artifact_id"] == art_id for a in cit.json()["related_artifacts"])
+    assert client("chloe").get("/api/citations", params=cite_params).status_code == 404
+
+    # 2. Verify live WebSocket delivered real-time stream frames (activity + token)!
+    stream_events = [f["stream"] for f in ws_frames if isinstance(f.get("stream"), dict) and f["stream"].get("task_id") == tid]
+    assert any(e.get("kind") == "activity" for e in stream_events), f"expected live activity stream frame, got {stream_events}"
+    assert any(e.get("kind") == "token" and e.get("text") for e in stream_events), f"expected live token stream frame, got {stream_events}"
+
+    # 3. Chloe joins at epoch 2 -> pre-join uploaded PDF is invisible to Chloe AND to epoch-2 agent runs!
+    client("ana").post(f"/api/spaces/{space}/members", json={"principal_id": "chloe"}).raise_for_status()
+    assert client("chloe").get(f"/api/spaces/{space}/files/{art_id}/preview").status_code == 404
+    assert client("chloe").get(f"/api/artifacts/{art_id}").status_code == 404
+    t2 = ask("chloe", space, "What does the uploaded Zephyr file say?")
+    m2 = wait_for("chloe", space, t2)
+    assert "Zephyr Holdings" not in m2["body"]["text"] and "85M Undrawn" not in m2["body"]["text"]
