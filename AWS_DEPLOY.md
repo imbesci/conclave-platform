@@ -176,6 +176,12 @@ kubectl -n data create secret generic conclave-crm-api-key \
 kubectl -n core create secret generic conclave-scim-token \
   --from-literal=token="$(openssl rand -hex 32)" \
   --dry-run=client -o yaml | kubectl apply -f -
+
+# 4. Optional: AES-256-GCM encryption key for storing write-only OpenRouter API keys in Admin -> Platform
+#    (required on EKS before saving OpenRouter keys via UI; set coreSecretEncKeySecret: conclave-secret-enc-key in env.yaml)
+kubectl -n core create secret generic conclave-secret-enc-key \
+  --from-literal=key="$(openssl rand -hex 32)" \
+  --dry-run=client -o yaml | kubectl apply -f -
 ```
 
 ---
@@ -223,13 +229,15 @@ relayMode: file            # use "ses" once SES identity is configured (also set
 relayEmailDomain: ""       # required when relayMode: ses
 relayEmailFrom: ""         # required when relayMode: ses
 scimTokenSecret: ""        # optional: set to "conclave-scim-token" if created in Step 4b
+coreSecretEncKeySecret: "" # optional: set to "conclave-secret-enc-key" to enable Admin UI OpenRouter key storage
 model:
-  provider: bedrock        # or "scripted" to test end-to-end without Bedrock
-  id: us.anthropic.claude-sonnet-4-5-20250929-v1:0
+  provider: bedrock        # "bedrock", "openrouter", or "scripted"
+  id: us.anthropic.claude-sonnet-4-5-20250929-v1:0  # or e.g. "openai/gpt-4o" when provider: openrouter
   specialistId: ""
 
 host: conclave-test.example.com
 certificateArn: arn:aws:acm:us-east-1:<ACCOUNT_ID>:certificate/<CERT_ID>
+authMode: alb              # default "alb" (AWS ALB OIDC) or "entra" (Entra ID JWT + ACG groups via reverse proxy)
 oidc:
   issuer: https://<YOUR_IDP_ISSUER>
   authorizationEndpoint: https://<YOUR_IDP_AUTH_ENDPOINT>

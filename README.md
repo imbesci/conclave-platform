@@ -16,7 +16,8 @@ Clone all six side by side.
 
 ## Features
 
-- **Multiplayer Human + Agent Workspaces & Live Presence:** Collaborate live with teammates and specialist agents (`lead`, `analyst`, `researcher`, `reviewer`) across **Personal** workspaces, **Private** multi-person rooms, and policy-scoped **Division** spaces with multi-tab online presence avatars, live typing indicators, `@`/`/`/`#` composer autocomplete, sub-50ms live token/thinking/tool-activity streaming over PG `LISTEN/NOTIFY` + SSE/WebSocket, live run steering, and cancellation.
+- **Multiplayer Human + Agent Workspaces, Multi-Session Personal Desk & Zero-Jank UI:** Collaborate live with teammates and specialist agents (`lead`, `analyst`, `researcher`, `reviewer`) across **multi-session Personal workspaces** (`+ New session`, auto-titling, inline rename/archive, live **Working** vs **Idle** grouping with `Approval` / `Review` badges), **Private** multi-person rooms, and policy-scoped **Division** spaces. Includes multi-tab online presence avatars, live typing indicators, `@`/`/`/`#` composer autocomplete, sub-50ms live token/thinking/tool-activity streaming over PG `LISTEN/NOTIFY` + SSE/WebSocket, live run steering, minimalist high-density Tailwind CSS v4 + spartan/ui Light/Dark UI, user-scoped SWR caching, skeleton loaders, and 65ms dwell-hover prefetching.
+- **Microsoft Entra ID + ACG Groups Auth & Live OpenRouter / Bedrock Routing:** Authenticate via Microsoft Entra ID Bearer JWTs or reverse-proxy OIDC headers (`CONCLAVE_EDGE_AUTH=entra`) with RS256/384/512 JWKS validation, direct ACG group names and/or Entra GUID mapping, Microsoft Graph `/me/transitiveMemberOf` overage fallback (>200 groups), barrier-conflict fail-closed checks, and atomic core epoch/task rescoping on group changes. Switch live between **OpenRouter** (write-only AES-256-GCM encrypted API key + any free-text model ID), **Amazon Bedrock**, and local **Scripted** mode directly from Admin → Platform without restarting pods.
 - **In-Room File Uploads & Rich Markdown:** Drag-and-drop, paste, or attach PDFs, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), CSVs, Markdown, TXT, and JSON directly into any room with automatic epoch/label inheritance, per-page text extraction (`room_files.search` / `room_files.read`), Click-to-Verify page previews, and full GFM Markdown rendering (including inline fenced ```` ```chart ```` and ```` ```mermaid ```` blocks) with right-aligned financial tables in a Tailwind CSS v4 + spartan/ui Light/Dark workspace.
 - **Unified Split-Pane Artifact Drawer, Interactive Charts & Extend-HQ Live Office Viewers:** Inspect and collaborate on every room artifact in one resizable split pane—including agent-generated interactive SVG charts (`bar`, `grouped_bar`, `stacked_bar`, `line`, `area`, `waterfall`, `scatter`, `donut`) with hover tooltips, clickable series toggles, data table toggle, and styled SVG/CSV export; air-gapped Mermaid diagrams; fail-closed sandboxed HTML/SVG frames (`sandbox=""` with scripts disabled, inert `DOMParser` allowlist sanitization, and strict `default-src 'none'` / `frame-src blob:` CSP); self-hosted Extend-HQ Rust/WASM `.docx`/`.xlsx`/`.pptx` viewers with live Word/Excel editing and **"Save as v(N+1)"** immutable version history; inline PDF & image previews; versioned `artifacts__read` / `artifacts__create` / `artifacts__revise` surgical diffs and **"Revise with agent"**; and anchored review comments that inherit exact IFC taint labels.
 - **Pinned Room Context (Labeled Persistent Memory):** Pin key agent answers or deal assumptions directly to a room's sidebar with exact `label_ids` and private-room epoch inheritance—automatically injected into future agent runs (with `read_log` taint propagation to prevent label laundering) and `memory__read` full-text inspection.
@@ -127,7 +128,24 @@ make down
 `make up` runs `local/stack.py`, which uses only the standard library. It starts Temporal's dev server, core
 (session, policy, broker), the data servers and the CRM mock, the outbox relay, sandbox-mcp on the local backend,
 the agent worker and API, and the edge. Logs, files, the outbox mailbox and agent storage go in `.conclave/`. Models
-are scripted by default; set `CONCLAVE_MODEL_PROVIDER=bedrock` (with AWS credentials) to use Claude on Bedrock.
+are scripted by default; set `CONCLAVE_MODEL_PROVIDER=openrouter` + `OPENROUTER_API_KEY` + `CONCLAVE_MODEL_ID` (for
+example `CONCLAVE_MODEL_ID=openai/gpt-4o`, or configure an encrypted OpenRouter API key and any `vendor/model` ID
+live in **Admin → Platform**), or set `CONCLAVE_MODEL_PROVIDER=bedrock` (with AWS credentials) to use Claude on Bedrock.
+
+### Microsoft Entra ID & ACG Groups (`CONCLAVE_EDGE_AUTH=entra`)
+
+For production Entra ID authentication with ACG groups:
+- Place your Entra ID reverse proxy (Azure App Proxy, `oauth2-proxy`, Envoy OIDC, or Azure Easy Auth) in front of
+  `conclave-edge-api` forwarding `Authorization: Bearer <jwt>` or `x-ms-token-aad-id-token` (and
+  `x-ms-token-aad-access-token` if users exceed the 200-group JWT overage threshold). The web app also supports signing
+  in directly with a short-lived Entra Bearer JWT (stored in `sessionStorage` only; WebSockets authenticate via
+  `Sec-WebSocket-Protocol: conclave-v1, conclave-bearer.<jwt>` and never put tokens in the URL).
+- Set `CONCLAVE_EDGE_AUTH=entra`, `CONCLAVE_ENTRA_TENANT_ID`, `CONCLAVE_ENTRA_AUDIENCE`, and `CONCLAVE_EMAIL_DOMAIN`
+  (required in `entra` mode). Map Entra group GUIDs with `CONCLAVE_ENTRA_GROUP_MAP` (JSON) and/or enforce barriers
+  fail-closed with `CONCLAVE_ENTRA_BARRIER_GROUPS` (JSON). When also configuring Entra SCIM 2.0 provisioning
+  (`/scim/v2/Users` & `/scim/v2/Groups`), map SCIM `externalId` ← Entra `objectId` (UUID) rather than Entra's default
+  `mailNickname` mapping (non-UUID `externalId` values are safely ignored). See `AWS_DEPLOY.md` for Helm / EKS values
+  (`authMode: entra` and `coreSecretEncKeySecret` for storing OpenRouter API keys).
 
 ### The demo firm
 

@@ -50,10 +50,20 @@ BASE_ENV = {
     "CONCLAVE_AGENTS_URL": "http://localhost:8401",
     "CONCLAVE_STORE_ADMIN_URL": PG,
     "TEMPORAL_ADDRESS": "localhost:7233",
-    "CONCLAVE_EDGE_AUTH": "dev",
+    "CONCLAVE_EDGE_AUTH": os.environ.get("CONCLAVE_EDGE_AUTH", "dev"),
     "CONCLAVE_EDGE_DEV_AUTH_OK": "1",
     "CONCLAVE_WEB_DIR": str(ROOT / "conclave-edge" / "web" / "dist" / "browser"),
     "CONCLAVE_MODEL_PROVIDER": os.environ.get("CONCLAVE_MODEL_PROVIDER", "scripted"),
+    **{
+        k: os.environ[k]
+        for k in (
+            "CONCLAVE_MODEL_ID",
+            "CONCLAVE_SPECIALIST_MODEL_ID",
+            "OPENROUTER_API_KEY",
+            "OPENROUTER_BASE_URL",
+        )
+        if os.environ.get(k)
+    },
 }
 
 # name, repo, command, extra env, health check

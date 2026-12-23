@@ -55,6 +55,9 @@ releases:
         audit: { base: s3://{{ .Values.auditBucket }}/worm }
         scim:
           tokenSecret: {{ if hasKey .Values "scimTokenSecret" }}{{ .Values.scimTokenSecret | quote }}{{ else }}""{{ end }}
+          emailDomain: {{ if and (hasKey .Values "entra") (hasKey .Values.entra "emailDomain") .Values.entra.emailDomain }}{{ .Values.entra.emailDomain | quote }}{{ else if and (hasKey .Values "oidc") (hasKey .Values.oidc "emailDomain") .Values.oidc.emailDomain }}{{ .Values.oidc.emailDomain | quote }}{{ else }}""{{ end }}
+        secrets:
+          encryptionKeySecret: {{ if hasKey .Values "coreSecretEncKeySecret" }}{{ .Values.coreSecretEncKeySecret | quote }}{{ else }}""{{ end }}
         seed:
           enabled: {{ if hasKey .Values "seedEnabled" }}{{ .Values.seedEnabled }}{{ else }}false{{ end }}
           image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values.imageTag }} }
@@ -116,4 +119,6 @@ releases:
         artifacts: { base: s3://{{ .Values.artifactBucket }}/artifacts }
         host: {{ .Values.host }}
         certificateArn: {{ .Values.certificateArn }}
-        oidc: {{ toYaml .Values.oidc | nindent 10 }}
+        authMode: {{ if hasKey .Values "authMode" }}{{ .Values.authMode | quote }}{{ else }}"alb"{{ end }}
+        {{ if hasKey .Values "entra" }}entra: {{ toYaml .Values.entra | nindent 10 }}{{ end }}
+        {{ if hasKey .Values "oidc" }}oidc: {{ toYaml .Values.oidc | nindent 10 }}{{ end }}
