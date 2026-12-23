@@ -38,4 +38,4 @@ agent-sandbox:
 	kubectl apply --server-side -f https://github.com/kubernetes-sigs/agent-sandbox/releases/download/$(AGENT_SANDBOX_VERSION)/sandbox-with-extensions.yaml
 
 cluster:
-	helmfile -f cluster/helmfile.yaml apply
+	helmfile -f cluster/helmfile.yaml.gotmpl apply

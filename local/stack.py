@@ -162,9 +162,17 @@ def up() -> None:
     run("conclave-core", ["uv", "run", "--no-sync", "conclave-db", "migrate"])
     run("conclave-sandbox", ["uv", "run", "--no-sync", "conclave-store-migrate", "sandbox_mcp", "--url", f"{PG}/conclave_sandbox"])
     web = ROOT / "conclave-edge" / "web"
-    if not (web / "dist" / "browser" / "index.html").exists():
+    dist_index = web / "dist" / "browser" / "index.html"
+    src_mtime = max(
+        (p.stat().st_mtime for p in (web / "src").rglob("*") if p.is_file()),
+        default=0.0,
+    )
+    pkg_mtime = (web / "package.json").stat().st_mtime if (web / "package.json").exists() else 0.0
+    needs_build = not dist_index.exists() or dist_index.stat().st_mtime < max(src_mtime, pkg_mtime)
+    if needs_build:
         print("building the web app")
-        run("conclave-edge/web", ["pnpm", "install", "--frozen-lockfile"])
+        if not (web / "node_modules").exists():
+            run("conclave-edge/web", ["pnpm", "install", "--frozen-lockfile"])
         run("conclave-edge/web", ["pnpm", "build"])
     for i, stage in enumerate(STAGES):
         print(f"stage {i + 1}: {', '.join(stage)}")

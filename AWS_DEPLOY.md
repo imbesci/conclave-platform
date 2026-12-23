@@ -26,8 +26,8 @@ This guide walks step by step through deploying Conclave to an AWS account (test
 - `aws` CLI v2 (authenticated to the target AWS account with permissions to create VPC, EKS, RDS, S3, KMS, EFS, IAM, ECR)
 - `terraform` (`>= 1.6`)
 - `kubectl`
-- `helm` (`>= 3.14`)
-- `helmfile` (`>= 0.165`)
+- `helm` (`>= 3.14`) with the `helm-diff` plugin (`helm plugin install https://github.com/databus23/helm-diff`)
+- `helmfile` (`>= 0.165`, including v1.x)
 - `docker` (with `buildx` if building on Apple Silicon for `linux/amd64` EKS nodes)
 - All 6 Conclave repositories cloned side-by-side in one parent directory (`conclave-core`, `conclave-data`, `conclave-sandbox`, `conclave-agents`, `conclave-edge`, `conclave-platform`).
 
@@ -172,7 +172,7 @@ kubectl -n data create secret generic conclave-crm-api-key \
   --from-literal=api-key='test-crm-mock-key' \
   --dry-run=client -o yaml | kubectl apply -f -
 
-# 3. Optional: SCIM bearer token if integrating Okta/Entra SCIM sync (also set scim.tokenSecret in conclave-core)
+# 3. Optional: SCIM bearer token if integrating Okta/Entra SCIM sync (also set scimTokenSecret: conclave-scim-token in env.yaml)
 kubectl -n core create secret generic conclave-scim-token \
   --from-literal=token="$(openssl rand -hex 32)" \
   --dry-run=client -o yaml | kubectl apply -f -
@@ -219,7 +219,10 @@ imageTag: test-v1
 seedEnabled: true          # runs opt-in POC seed Jobs (demo firm + 15 SQL records + 6 MD + 6 multi-page PDFs)
 crmMockEnabled: true       # runs bundled CRM mock backed by seed/crm.json
 embedder: bedrock          # or "hashing" if Bedrock Titan v2 isn't enabled yet
-relayMode: file            # use "ses" once SES identity is configured
+relayMode: file            # use "ses" once SES identity is configured (also set relayEmailDomain & relayEmailFrom)
+relayEmailDomain: ""       # required when relayMode: ses
+relayEmailFrom: ""         # required when relayMode: ses
+scimTokenSecret: ""        # optional: set to "conclave-scim-token" if created in Step 4b
 model:
   provider: bedrock        # or "scripted" to test end-to-end without Bedrock
   id: us.anthropic.claude-sonnet-4-5-20250929-v1:0
@@ -251,7 +254,7 @@ cd conclave-platform
 make cluster
 ```
 
-This runs [`cluster/helmfile.yaml`](cluster/helmfile.yaml) in dependency order:
+This runs [`cluster/helmfile.yaml.gotmpl`](cluster/helmfile.yaml.gotmpl) in dependency order:
 1. `aws-load-balancer-controller` (`kube-system`)
 2. `efs-storage-class` (`kube-system`)
 3. `otel-collector` (`observability`)
@@ -332,7 +335,7 @@ Only valid if you configured `rds_deletion_protection = false` and `audit_object
 cd conclave-platform
 
 # 1. Remove Helm releases (deletes the ALB, Target Groups, and Fargate sandbox pods cleanly)
-helmfile -f cluster/helmfile.yaml destroy
+helmfile -f cluster/helmfile.yaml.gotmpl destroy
 kubectl delete -f https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.11/sandbox-with-extensions.yaml --ignore-not-found
 
 # 2. Empty the S3 buckets (bypassing GOVERNANCE retention on the audit bucket)

@@ -130,7 +130,8 @@ resource "aws_vpc_endpoint" "s3_sandbox" {
   })
 }
 
-# ECR is reachable from the sandbox subnets (for image pulls); only this account's registries answer through it.
+# ECR is reachable from nodes and sandbox subnets for image pulls: full access to this account's registries plus
+# read-only pulls from the official AWS EKS add-ons account (602401143452) for VPC CNI, kube-proxy, and CoreDNS (H9).
 resource "aws_vpc_endpoint" "ecr" {
   for_each            = toset(["ecr.api", "ecr.dkr"])
   vpc_id              = aws_vpc.main.id
@@ -141,10 +142,31 @@ resource "aws_vpc_endpoint" "ecr" {
   private_dns_enabled = true
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow", Principal = "*", Action = "*", Resource = "*",
-      Condition = { StringEquals = { "aws:ResourceAccount" = data.aws_caller_identity.me.account_id } }
-    }]
+    Statement = [
+      {
+        Sid       = "AllowOwnAccountEcr"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = "*"
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:ResourceAccount" = data.aws_caller_identity.me.account_id } }
+      },
+      {
+        Sid       = "AllowEksAddonsReadOnlyPull"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = ["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage"]
+        Resource  = "arn:aws:ecr:${var.region}:602401143452:repository/*"
+        Condition = { StringEquals = { "aws:ResourceAccount" = "602401143452" } }
+      },
+      {
+        Sid       = "AllowEcrAuthToken"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = ["ecr:GetAuthorizationToken"]
+        Resource  = "*"
+      },
+    ]
   })
 }
 

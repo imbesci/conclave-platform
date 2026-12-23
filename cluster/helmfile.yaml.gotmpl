@@ -1,5 +1,5 @@
 # Installs Conclave onto the EKS cluster Terraform made, in order. Fill cluster/values/env.yaml from `terraform output`.
-#   helmfile -f cluster/helmfile.yaml apply
+#   helmfile -f cluster/helmfile.yaml.gotmpl apply
 # Agent Sandbox's CRDs and controller come first: make agent-sandbox (kubectl apply of the pinned release).
 environments:
   default:
@@ -53,6 +53,8 @@ releases:
         database: { host: {{ .Values.appDbEndpoint }}, adminSecret: conclave-app-admin }
         broker: { kmsKeyId: {{ .Values.brokerKmsKeyId }} }
         audit: { base: s3://{{ .Values.auditBucket }}/worm }
+        scim:
+          tokenSecret: {{ if hasKey .Values "scimTokenSecret" }}{{ .Values.scimTokenSecret | quote }}{{ else }}""{{ end }}
         seed:
           enabled: {{ if hasKey .Values "seedEnabled" }}{{ .Values.seedEnabled }}{{ else }}false{{ end }}
           image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values.imageTag }} }
@@ -72,6 +74,8 @@ releases:
           enabled: {{ if hasKey .Values "crmMockEnabled" }}{{ .Values.crmMockEnabled }}{{ else }}false{{ end }}
         relay:
           mode: {{ .Values.relayMode | default "ses" }}
+          emailDomain: {{ if hasKey .Values "relayEmailDomain" }}{{ .Values.relayEmailDomain | quote }}{{ else }}""{{ end }}
+          emailFrom: {{ if hasKey .Values "relayEmailFrom" }}{{ .Values.relayEmailFrom | quote }}{{ else }}""{{ end }}
         seed:
           enabled: {{ if hasKey .Values "seedEnabled" }}{{ .Values.seedEnabled }}{{ else }}false{{ end }}
 
