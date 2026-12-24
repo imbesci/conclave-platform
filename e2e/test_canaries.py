@@ -577,7 +577,7 @@ def test_temporal_playbook_scheduler_readonly_identity_and_run_diff_alerts(stack
         assert run1["triggered_by"] == "svc:space:div-equities"
         assert run1["material_change"] is True
         # H1: Scheduled workflow ran via child workflow `conclave-task-${task_id}` -> queryable via /api/runs/{task_id}!
-        run_state = chloe.get(f"/api/runs/{run1['task_id']}").json()
+        run_state = chloe.get(f"/api/runs/{run1['task_id']}/details").json()
         assert run_state["workflow"] is not None and run_state["workflow"].get("phase") == "done"
         # Service principal never appears in human people directory or room member list!
         assert all(p["principal_id"] != "svc:space:div-equities" for p in chloe.get("/api/people?q=svc").json())
@@ -818,6 +818,10 @@ def test_feature5_citations_deliverables_and_teams_bridge(stack_is_up):
             "enabled": True,
         },
     ).json()
+    # Deciding outside Conclave is off until the firm turns it on for the channel and each governing policy allows it.
+    teams = next(c for c in frank.get("/api/notification-channels").json()["channels"] if c["channel"] == "teams")
+    frank.patch("/api/notification-channels/teams", json={"enabled": True, "allow_decisions": True}).raise_for_status()
+    elena.put(f"/api/approval-policies/{pol['policy_id']}/outside", json={"allowed": True}).raise_for_status()
     # C2: Independent platform_admin (frank) creates a division approval bridge (ana + elena) AND a credit-only
     # desk answer bridge (ana), proving both multi-stage approvals AND H6 live flow-check enforcement!
     binding = frank.post(
@@ -934,6 +938,10 @@ def test_feature5_citations_deliverables_and_teams_bridge(stack_is_up):
             for d in desk_delivs
         )
     finally:
+        frank.patch(
+            "/api/notification-channels/teams",
+            json={"enabled": teams["enabled"], "allow_decisions": teams["allow_decisions"]},
+        ).raise_for_status()
         elena.patch(f"/api/approval-policies/{pol['policy_id']}", json={"enabled": False}).raise_for_status()
         frank.delete(f"/api/channel-bindings/{binding['binding_id']}").raise_for_status()
         frank.delete(f"/api/channel-bindings/{desk_binding['binding_id']}").raise_for_status()

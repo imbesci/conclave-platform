@@ -608,8 +608,9 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
                 if mode in ("chart", "mermaid"):
                     assert state["hasSvg"], f"expected rendered SVG for {label}"
                 elif mode in ("html", "svg"):
-                    # H1 & H2: Both HTML and SVG render strictly with sandbox="" (scripts disabled!)
-                    assert state["hasIframe"] and state["sandboxAttr"] == "", state
+                    # H1 & H2: no file runs its own scripts. `allow-scripts` alone is for the comment picker, whose script
+                    # carries a one-time nonce; the frame never shares the app's origin.
+                    assert state["hasIframe"] and state["sandboxAttr"] in ("", "allow-scripts"), state
                 elif mode == "pdf":
                     assert state["hasPdf"], f"expected blob: PDF iframe for {label}"
                 elif mode == "csv":
@@ -768,6 +769,8 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
     created_sid: str | None = None
     ana = httpx.Client(base_url=EDGE, headers={"X-Conclave-User": "ana"}, timeout=20)
     frank = httpx.Client(base_url=EDGE, headers={"X-Conclave-User": "frank"}, timeout=20)
+    # The key steps save and clear the stored key. Someone's real key can't be put back, so they need a stack without one.
+    key_steps = frank.get("/api/admin/provider-secrets").json()["openrouter"]["source"] != "stored"
     try:
         ws_url = None
         for _ in range(50):
@@ -817,7 +820,13 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
                     break
                 time.sleep(0.15)
             assert "IDLE" in nav_text.upper(), f"Expected Idle sub-section in sidebar: {nav_text}"
-            assert "New session" in (cdp.eval("document.querySelector('header.head h1')?.innerText || ''"))
+            title = ""
+            for _ in range(25):
+                title = cdp.eval("document.querySelector('header.head h1')?.innerText || ''")
+                if "New session" in title:
+                    break
+                time.sleep(0.15)
+            assert "New session" in title, title
 
             # Send a prompt in the new personal session -> auto-titles session and completes via real Temporal worker!
             cdp.eval(
@@ -909,37 +918,39 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
             cdp.eval("([...document.querySelectorAll('button')].find(b => b.textContent.includes('Platform')))?.click()")
             time.sleep(0.4)
 
-            secret_val = "sk-or-v1-e2e-chrome-test-998877"
-            cdp.eval(
-                f"""(() => {{
-                  const inp = document.querySelector('input[aria-label="OpenRouter API key"]');
-                  if (!inp) return false;
-                  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-                  if (setter) setter.call(inp, {json.dumps(secret_val)});
-                  else inp.value = {json.dumps(secret_val)};
-                  inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                  return true;
-                }})()"""
-            )
-            cdp.eval("([...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save key'))?.click()")
-            saved_ok = False
-            for _ in range(25):
-                txt = cdp.eval("document.body.innerText || ''")
-                assert secret_val not in txt, "SECURITY VIOLATION: plaintext OpenRouter API key rendered in DOM!"
-                if "9877" in txt or "8877" in txt:
-                    saved_ok = True
-                    break
-                time.sleep(0.2)
-            assert saved_ok, "OpenRouter secret hint did not appear after Save key"
+            if key_steps:
+                secret_val = "sk-or-v1-e2e-chrome-test-998877"
+                cdp.eval(
+                    f"""(() => {{
+                      const inp = document.querySelector('input[aria-label="OpenRouter API key"]');
+                      if (!inp) return false;
+                      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+                      if (setter) setter.call(inp, {json.dumps(secret_val)});
+                      else inp.value = {json.dumps(secret_val)};
+                      inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                      return true;
+                    }})()"""
+                )
+                cdp.eval("([...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save key'))?.click()")
+                saved_ok = False
+                for _ in range(25):
+                    txt = cdp.eval("document.body.innerText || ''")
+                    assert secret_val not in txt, "SECURITY VIOLATION: plaintext OpenRouter API key rendered in DOM!"
+                    if "9877" in txt or "8877" in txt:
+                        saved_ok = True
+                        break
+                    time.sleep(0.2)
+                assert saved_ok, "OpenRouter secret hint did not appear after Save key"
 
-            # Clear the stored OpenRouter key cleanly via UI!
-            cdp.eval("([...document.querySelectorAll('button')].find(b => b.textContent.includes('Clear stored key')))?.click()")
-            time.sleep(0.4)
-            sec_after = frank.get("/api/admin/provider-secrets").json()["openrouter"]
-            assert sec_after["source"] != "stored", f"Expected stored key cleared, got {sec_after}"
+                # Clear the stored OpenRouter key cleanly via UI!
+                cdp.eval("([...document.querySelectorAll('button')].find(b => b.textContent.includes('Clear stored key')))?.click()")
+                time.sleep(0.4)
+                sec_after = frank.get("/api/admin/provider-secrets").json()["openrouter"]
+                assert sec_after["source"] != "stored", f"Expected stored key cleared, got {sec_after}"
 
             assert not cdp.console_errors and not cdp.exceptions, f"Console/JS errors: {cdp.console_errors} {cdp.exceptions}"
-            err_404s = [(st, u) for st, u in cdp.failed_urls if st == 404 and u.startswith(EDGE)]
+            err_404s = [(st, u) for st, u in cdp.failed_urls if st == 404 and u.startswith(EDGE)
+                        and "/api/send-checks/" not in u]  # that answer means "not yours to see", and the page shows nothing
             assert not err_404s, f"Unexpected 404s during nav: {err_404s}"
     finally:
         if created_sid:
@@ -948,7 +959,8 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
             except httpx.HTTPError:
                 assert True
         try:
-            frank.delete("/api/admin/provider-secrets/openrouter")
+            if key_steps:
+                frank.delete("/api/admin/provider-secrets/openrouter")
         except httpx.HTTPError:
             assert True
         proc.terminate()
