@@ -112,7 +112,7 @@ releases:
         temporal: { kmsKeyId: {{ .Values.dataKmsKeyId }} }
         {{ if hasKey .Values "model" }}model: {{ toYaml .Values.model | nindent 10 }}{{ end }}
 
-  {{- if and (eq (.Values | get "authMode" "alb") "alb") (not (.Values | get "oidc.emailDomain" "")) (has (.Values | get "oidc.principalClaim" "preferred_username") (list "preferred_username" "email" "upn")) }}
+  {{- if and (eq (.Values | get "authMode" "alb") "alb") (not (.Values | get "oidc.emailDomain" "")) }}
   {{- fail "Set oidc.emailDomain in env.yaml. Without it, anyone your identity provider lets in with the same name at another domain signs in as your colleague." }}
   {{- end }}
   - name: conclave-edge
