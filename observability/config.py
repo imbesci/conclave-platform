@@ -80,7 +80,7 @@ SERVICE_SPECS: tuple[ServiceSpec, ...] = (
 SERVICE_BY_NAME = {s.name: s for s in SERVICE_SPECS}
 
 SENSITIVE_KEY_RE = re.compile(
-    r"(ciphertext|nonce|signing_secret|api_key|secret_key|password|private_key|broker_key|codec_key)",
+    r"(ciphertext|nonce|signing_secret|api_key|secret_key|control_key|password|private_key|broker_key|codec_key)",
     re.IGNORECASE,
 )
 SECRET_VALUE_RE = re.compile(

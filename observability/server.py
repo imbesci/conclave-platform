@@ -131,6 +131,17 @@ async def api_overview() -> dict[str, Any]:
         active_sandboxes = db_mod.query_scalar(
             "conclave_sandbox", "SELECT count(*) FROM sandbox WHERE status = 'active'"
         )
+        warm_sandboxes = db_mod.query_scalar(
+            "conclave_sandbox", "SELECT count(*) FROM sandbox WHERE status = 'ready'"
+        )
+        open_sessions = (
+            db_mod.query_scalar(
+                "conclave_sandbox",
+                "SELECT count(*) FROM sandbox_session WHERE state NOT IN ('closing', 'closed', 'failed')",
+            )
+            if sandbox_mod.has_sessions_table()
+            else 0
+        )
         outbox_queued = db_mod.query_scalar(
             "conclave_actions", "SELECT count(*) FROM outbox WHERE status = 'queued'"
         )
@@ -192,6 +203,8 @@ async def api_overview() -> dict[str, Any]:
                 "approvals_pending": approvals_pending or 0,
                 "wall_crossings_active": wall_crossings_active or 0,
                 "active_sandboxes": active_sandboxes or 0,
+                "warm_sandboxes": warm_sandboxes or 0,
+                "open_sessions": open_sessions or 0,
                 "outbox_queued": outbox_queued or 0,
                 "outbox_failed": outbox_failed or 0,
                 "audit_total": audit_summary.get("total_events", 0),
@@ -305,11 +318,26 @@ async def api_search(q: str = Query(..., min_length=1, max_length=200)) -> dict[
             """
             SELECT sandbox_id, root_task_id, space_id, backend, status, last_used_at
             FROM sandbox
-            WHERE sandbox_id ILIKE %s OR root_task_id ILIKE %s OR space_id ILIKE %s
+            WHERE sandbox_id ILIKE %s OR COALESCE(root_task_id, '') ILIKE %s OR COALESCE(space_id, '') ILIKE %s
             ORDER BY last_used_at DESC
             LIMIT 10
             """,
             (like, like, like),
+        )
+        sandbox_sessions = (
+            db_mod.query_all(
+                "conclave_sandbox",
+                """
+                SELECT session_id, scope_key, space_id, epoch, state, sandbox_id, started_by, last_used_at
+                FROM sandbox_session
+                WHERE session_id ILIKE %s OR scope_key ILIKE %s OR space_id ILIKE %s OR started_by ILIKE %s
+                ORDER BY last_used_at DESC
+                LIMIT 10
+                """,
+                (like, like, like, like),
+            )
+            if sandbox_mod.has_sessions_table()
+            else []
         )
         mints = db_mod.query_all(
             "conclave_app",
@@ -342,6 +370,7 @@ async def api_search(q: str = Query(..., min_length=1, max_length=200)) -> dict[
             "artifacts": artifacts,
             "approvals": approvals,
             "sandboxes": sandboxes,
+            "sandbox_sessions": sandbox_sessions,
             "mints": mints,
             "audit_events": audit_hits,
             "logs": log_hits["entries"],
@@ -620,17 +649,22 @@ async def api_task_detail(task_id: str) -> dict[str, Any]:
         lease = db_mod.query_one(
             "conclave_agents", "SELECT * FROM harness_lease WHERE root_task_id = %s", (root_id,)
         )
+        sandbox_sessions = sandbox_mod.list_sessions_for_task(root_id)
+        session_sbx_ids = [s["sandbox_id"] for s in sandbox_sessions if s.get("sandbox_id")]
         sandboxes = db_mod.query_all(
-            "conclave_sandbox", "SELECT * FROM sandbox WHERE root_task_id = %s ORDER BY created_at ASC", (root_id,)
+            "conclave_sandbox",
+            "SELECT * FROM sandbox WHERE root_task_id = %s OR sandbox_id = ANY(%s) ORDER BY created_at ASC",
+            (root_id, session_sbx_ids),
         )
         sbx_ids = [s["sandbox_id"] for s in sandboxes]
+        sess_ids = [s["session_id"] for s in sandbox_sessions]
         sandbox_events = (
             db_mod.query_all(
                 "conclave_sandbox",
-                "SELECT * FROM sandbox_event WHERE sandbox_id = ANY(%s) ORDER BY at ASC",
-                (sbx_ids,),
+                "SELECT * FROM sandbox_event WHERE sandbox_id = ANY(%s) OR task_id = ANY(%s) OR session_id = ANY(%s) ORDER BY at ASC",
+                (sbx_ids, family_ids, sess_ids),
             )
-            if sbx_ids
+            if (sbx_ids or sess_ids or family_ids)
             else []
         )
         outbox = db_mod.query_all(
@@ -683,6 +717,7 @@ async def api_task_detail(task_id: str) -> dict[str, Any]:
             "steers": steers,
             "lease": lease,
             "sandboxes": sandboxes,
+            "sandbox_sessions": sandbox_sessions,
             "sandbox_events": sandbox_events,
             "outbox": outbox,
             "audit_events": audit_events,
@@ -942,9 +977,32 @@ async def api_security(
 # Sandboxes & Workspace Code Browser
 # ---------------------------------------------------------------------------
 @app.get("/api/sandboxes")
-async def api_sandboxes(status: str = Query(default=""), limit: int = Query(default=100, ge=1, le=300)) -> dict[str, Any]:
-    rows = await asyncio.to_thread(sandbox_mod.list_sandboxes, status or None, limit)
-    return {"sandboxes": rows}
+async def api_sandboxes(
+    status: str = Query(default=""),
+    state: str = Query(default=""),
+    limit: int = Query(default=100, ge=1, le=300),
+) -> dict[str, Any]:
+    rows, sessions = await asyncio.gather(
+        asyncio.to_thread(sandbox_mod.list_sandboxes, status or None, limit),
+        asyncio.to_thread(sandbox_mod.list_sessions, state or None, limit),
+    )
+    return {"sessions": sessions, "sandboxes": rows}
+
+
+@app.get("/api/sandbox-sessions")
+async def api_sandbox_sessions(
+    state: str = Query(default=""), limit: int = Query(default=100, ge=1, le=300)
+) -> dict[str, Any]:
+    rows = await asyncio.to_thread(sandbox_mod.list_sessions, state or None, limit)
+    return {"sessions": rows}
+
+
+@app.get("/api/sandbox-sessions/{session_id}")
+async def api_sandbox_session_detail(session_id: str) -> dict[str, Any]:
+    detail = await asyncio.to_thread(sandbox_mod.get_session_detail, session_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail="sandbox session not found")
+    return detail
 
 
 @app.get("/api/sandboxes/{sandbox_id}")

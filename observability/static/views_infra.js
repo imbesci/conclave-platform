@@ -468,31 +468,194 @@ export async function renderSecurity(el, ctx) {
 }
 
 // ============================================================================
-// 7. SANDBOXES & LIVE WORKSPACE / PYTHON CELL BROWSER
+// 7. SANDBOX SESSIONS & ISOLATED SANDBOXES (SHOWN SEPARATELY)
 // ============================================================================
-export async function renderSandboxes(el) {
+export async function renderSandboxes(el, ctx) {
   const data = await api("/api/sandboxes?limit=120");
+  const sessions = data.sessions || [];
+  const sandboxes = data.sandboxes || [];
+  const tab = ctx?.sbxTab || "sessions";
+  const openSessions = sessions.filter((s) => !["closing", "closed", "failed"].includes(s.state)).length;
+  const pausedSessions = sessions.filter((s) => s.state === "stopped").length;
+  const activeBoxes = sandboxes.filter((b) => b.status === "active").length;
+  const warmBoxes = sandboxes.filter((b) => b.status === "ready").length;
+
   el.innerHTML = `
-    <div class="card">
-      <div class="card-head">
-        <div class="card-title">Isolated Sandboxes (${data.sandboxes.length}) — Click any row to browse Python cells &amp; files</div>
+    <div class="kpi-grid" style="margin-bottom:12px">
+      <div class="kpi"><div class="kpi-label">Open Sessions</div><div class="kpi-val">${openSessions}</div><div class="kpi-sub">${pausedSessions} paused with files · ${sessions.length} total</div></div>
+      <div class="kpi"><div class="kpi-label">Active Sandboxes</div><div class="kpi-val">${activeBoxes}</div><div class="kpi-sub">${warmBoxes} clean in warm pool · ${sandboxes.length} total</div></div>
+    </div>
+    <div class="tabs">
+      <button class="tab ${tab === "sessions" ? "active" : ""}" data-sbxtab="sessions">Python Sessions (${sessions.length})</button>
+      <button class="tab ${tab === "sandboxes" ? "active" : ""}" data-sbxtab="sandboxes">Sandboxes / Containers (${sandboxes.length})</button>
+    </div>
+    <div id="sbx-panel"></div>
+  `;
+
+  el.querySelectorAll("[data-sbxtab]").forEach((b) => {
+    b.onclick = () => {
+      if (ctx) ctx.sbxTab = b.dataset.sbxtab;
+      renderSandboxes(el, ctx);
+    };
+  });
+
+  const panel = el.querySelector("#sbx-panel");
+  if (tab === "sessions") {
+    panel.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Conversation Python Sessions (${sessions.length}) — Click a session to inspect inputs, cells, snapshot &amp; leases</div>
+        </div>
+        <div class="card-body flush tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th>Session ID</th><th>Scope</th><th>Space / Ep</th><th>State</th><th>Current Sandbox</th><th>Started By</th><th class="num">Cells / Vars</th><th>Snapshot</th><th>Labels</th><th>Last Used</th></tr></thead>
+            <tbody>
+              ${sessions.map((s) => `
+                <tr class="clickable" data-inspect-kind="sandbox_session" data-inspect-id="${esc(s.session_id)}">
+                  <td class="mono">${esc(s.session_id)} ${s.background ? `<span class="pill" style="font-size:9.8px">bg</span>` : ""}</td>
+                  <td class="mono trunc" style="max-width:210px;font-size:11px" title="${esc(s.scope_key)}">${esc(s.scope_key)}</td>
+                  <td>${entityLink(s.space_id, "space")} · e${s.epoch}</td>
+                  <td>${statusPill(s.state)}</td>
+                  <td>${s.sandbox_id ? entityLink(s.sandbox_id, "sandbox") : `<span style="color:var(--muted)">—</span>`}</td>
+                  <td>${esc(s.started_by)}</td>
+                  <td class="num mono">${s.cells || 0} / ${(s.variables || []).length}</td>
+                  <td class="mono" style="font-size:11px">${s.snapshot_bytes ? `${fmtBytes(s.snapshot_bytes)} (${s.snapshot_files || 0}f)` : "—"}</td>
+                  <td class="mono" style="font-size:11px">${(s.label_ids || []).map((l) => `L${l}`).join(", ") || "—"}</td>
+                  <td class="mono" style="font-size:11px">${fmtRelTime(s.last_used_at)}</td>
+                </tr>
+              `).join("") || `<tr><td colspan="10" class="empty-state">No sessions recorded.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
       </div>
+    `;
+  } else {
+    panel.innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title">Isolated Sandboxes (${sandboxes.length}) — Click any row to browse workspace files &amp; events</div>
+        </div>
+        <div class="card-body flush tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th>Sandbox ID</th><th>Session</th><th>Space / Ep</th><th>Backend / Template</th><th>Status</th><th class="num">Events</th><th>Labels</th><th>Last Used</th></tr></thead>
+            <tbody>
+              ${sandboxes.map((s) => `
+                <tr class="clickable" data-inspect-kind="sandbox" data-inspect-id="${esc(s.sandbox_id)}">
+                  <td class="mono">${esc(s.sandbox_id)} ${s.has_workspace_dir ? `<span class="pill cyan" style="font-size:9.8px">files</span>` : ""}</td>
+                  <td>${s.session_id ? entityLink(s.session_id, "sandbox_session") : (s.status === "ready" ? `<span class="pill cyan">warm pool</span>` : `<span style="color:var(--muted)">—</span>`)}</td>
+                  <td>${s.space_id ? `${entityLink(s.space_id, "space")} · e${s.epoch}` : `<span style="color:var(--muted)">clean</span>`}</td>
+                  <td><span class="pill">${esc(s.backend)}</span> <span style="color:var(--muted)">${esc(s.template)}</span></td>
+                  <td>${statusPill(s.status)}</td>
+                  <td class="num">${s.event_count}</td>
+                  <td class="mono" style="font-size:11px">${(s.label_ids || []).map((l) => `L${l}`).join(", ") || "—"}</td>
+                  <td class="mono" style="font-size:11px">${fmtRelTime(s.last_used_at)}</td>
+                </tr>
+              `).join("") || `<tr><td colspan="8" class="empty-state">No sandboxes recorded.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+}
+
+export async function renderSandboxSessionDetail(bodyEl, sessionId) {
+  bodyEl.innerHTML = `<div class="loading-state">Loading session ${esc(sessionId)}…</div>`;
+  const d = await api(`/api/sandbox-sessions/${encodeURIComponent(sessionId)}`);
+  const s = d.session;
+  bodyEl.innerHTML = `
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">State</div><div style="margin-top:4px">${statusPill(s.state)} ${s.background ? `<span class="pill">background</span>` : `<span class="pill accent">chat</span>`}</div></div>
+      <div class="kpi"><div class="kpi-label">Space / Epoch</div><div style="margin-top:4px">${entityLink(s.space_id, "space")} · ep ${s.epoch}</div></div>
+      <div class="kpi"><div class="kpi-label">Current Sandbox</div><div style="margin-top:4px">${s.sandbox_id ? entityLink(s.sandbox_id, "sandbox") : `<span style="color:var(--muted)">none (${esc(s.state)})</span>`}</div></div>
+      <div class="kpi"><div class="kpi-label">Cells / Variables</div><div class="kpi-val" style="font-size:17px">${s.cells || 0} / ${(s.variables || []).length}</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-head"><div class="card-title">Session Metadata</div></div>
+      <div class="card-body">
+        <div class="mono" style="font-size:11.5px;display:flex;flex-wrap:wrap;gap:14px">
+          <span>Scope: <b>${esc(s.scope_key)}</b></span>
+          <span>Started by: <b>${esc(s.started_by)}</b></span>
+          <span>Labels: <b>${(s.label_ids || []).map((l) => `L${l}`).join(", ") || "none"}</b></span>
+          <span>Snapshot: <b>${s.snapshot_bytes ? `${fmtBytes(s.snapshot_bytes)} (${s.snapshot_files || 0} files)` : "none"}</b></span>
+          ${s.close_reason ? `<span>Closed: <b>${esc(s.close_reason)}</b></span>` : ""}
+        </div>
+        ${(s.variables || []).length ? `<div style="margin-top:8px"><span style="font-size:11px;color:var(--muted)">In-memory variables:</span> ${(s.variables || []).map((v) => `<span class="pill" style="margin:2px">${esc(v)}</span>`).join("")}</div>` : ""}
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:12px">
+      <div class="card">
+        <div class="card-head"><div class="card-title">Loaded Inputs (${d.inputs.length})</div></div>
+        <div class="card-body flush tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th>Artifact</th><th>Path</th><th>Labels</th></tr></thead>
+            <tbody>
+              ${d.inputs.map((i) => `
+                <tr>
+                  <td class="mono" style="font-size:11px">${esc(i.artifact_id)}</td>
+                  <td class="mono" style="font-size:11px">${esc(i.path || i.name)}</td>
+                  <td class="mono" style="font-size:11px">${(i.label_ids || []).map((l) => `L${l}`).join(", ") || "—"}</td>
+                </tr>
+              `).join("") || `<tr><td colspan="3" class="empty-state">No inputs loaded.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="card-title">Task Trees (${d.tasks.length}) &amp; Leases (${d.leases.length})</div></div>
+        <div class="card-body flush tbl-wrap">
+          <table class="tbl">
+            <thead><tr><th>Root Task</th><th>Labels Synced</th><th>Inputs Synced</th></tr></thead>
+            <tbody>
+              ${d.tasks.map((t) => `
+                <tr>
+                  <td>${entityLink(t.root_task_id, "task")}</td>
+                  <td class="mono" style="font-size:11px">${(t.label_ids || []).map((l) => `L${l}`).join(", ") || "—"}</td>
+                  <td class="mono" style="font-size:11px">${(t.inputs || []).length}</td>
+                </tr>
+              `).join("") || `<tr><td colspan="3" class="empty-state">No synced task trees.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-head"><div class="card-title">Python Cells in Memory (${d.cells.length})</div></div>
       <div class="card-body flush tbl-wrap">
         <table class="tbl">
-          <thead><tr><th>Sandbox ID</th><th>Root Task</th><th>Space</th><th>Backend / Template</th><th>Status</th><th class="num">Events</th><th>Labels</th><th>Last Used</th></tr></thead>
+          <thead><tr><th>Time</th><th>Cell Ref</th><th>Task</th><th>Code</th></tr></thead>
           <tbody>
-            ${data.sandboxes.map((s) => `
-              <tr class="clickable" data-inspect-kind="sandbox" data-inspect-id="${esc(s.sandbox_id)}">
-                <td class="mono">${esc(s.sandbox_id)} ${s.has_workspace_dir ? `<span class="pill cyan" style="font-size:9.8px">files</span>` : ""}</td>
-                <td>${entityLink(s.root_task_id, "task")}</td>
-                <td>${entityLink(s.space_id, "space")}</td>
-                <td><span class="pill">${esc(s.backend)}</span> <span style="color:var(--muted)">${esc(s.template)}</span></td>
-                <td>${statusPill(s.status)}</td>
-                <td class="num">${s.event_count}</td>
-                <td class="mono" style="font-size:11px">${(s.label_ids || []).map((l) => `L${l}`).join(", ") || "—"}</td>
-                <td class="mono" style="font-size:11px">${fmtRelTime(s.last_used_at)}</td>
+            ${d.cells.map((c) => `
+              <tr>
+                <td class="mono" style="font-size:11px;white-space:nowrap">${fmtTime(c.at)}</td>
+                <td class="mono" style="font-size:11px">${esc(c.cell_ref)}</td>
+                <td>${entityLink(c.task_id, "task")}</td>
+                <td class="mono" style="font-size:10.8px;white-space:pre-wrap;max-width:460px">${esc((c.code || "").slice(0, 300))}</td>
               </tr>
-            `).join("") || `<tr><td colspan="8" class="empty-state">No sandboxes recorded.</td></tr>`}
+            `).join("") || `<tr><td colspan="4" class="empty-state">No Python cells currently in memory.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">Session Events (${d.events.length})</div></div>
+      <div class="card-body flush tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Time</th><th>Tool</th><th>Sandbox</th><th>Task</th><th>Detail</th></tr></thead>
+          <tbody>
+            ${d.events.map((e) => `
+              <tr>
+                <td class="mono" style="font-size:11px;white-space:nowrap">${fmtTime(e.at)}</td>
+                <td class="mono"><b>${esc(e.tool)}</b></td>
+                <td>${e.sandbox_id ? entityLink(e.sandbox_id, "sandbox") : "—"}</td>
+                <td>${entityLink(e.task_id, "task")}</td>
+                <td class="mono" style="font-size:10.8px;word-break:break-word">${esc(JSON.stringify(e.detail))}</td>
+              </tr>
+            `).join("") || `<tr><td colspan="5" class="empty-state">No events recorded.</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -504,11 +667,12 @@ export async function renderSandboxDetail(bodyEl, sandboxId) {
   bodyEl.innerHTML = `<div class="loading-state">Loading sandbox ${esc(sandboxId)}…</div>`;
   const d = await api(`/api/sandboxes/${encodeURIComponent(sandboxId)}`);
   const s = d.sandbox;
+  const sess = d.session;
   bodyEl.innerHTML = `
     <div class="kpi-grid">
       <div class="kpi"><div class="kpi-label">Status</div><div style="margin-top:4px">${statusPill(s.status)} <span class="pill">${esc(s.backend)}</span></div></div>
-      <div class="kpi"><div class="kpi-label">Root Task</div><div style="margin-top:4px">${entityLink(s.root_task_id, "task")}</div></div>
-      <div class="kpi"><div class="kpi-label">Space / Epoch</div><div style="margin-top:4px">${entityLink(s.space_id, "space")} · ep ${s.epoch}</div></div>
+      <div class="kpi"><div class="kpi-label">Owning Session</div><div style="margin-top:4px">${sess ? entityLink(sess.session_id, "sandbox_session") : (s.root_task_id ? entityLink(s.root_task_id, "task") : `<span style="color:var(--muted)">clean warm pool</span>`)}</div></div>
+      <div class="kpi"><div class="kpi-label">Space / Epoch</div><div style="margin-top:4px">${s.space_id ? `${entityLink(s.space_id, "space")} · ep ${s.epoch}` : `<span style="color:var(--muted)">unassigned</span>`}</div></div>
       <div class="kpi"><div class="kpi-label">Events / Files</div><div class="kpi-val" style="font-size:17px">${d.events.length} / ${d.files.length}</div></div>
     </div>
 
