@@ -2,7 +2,7 @@
 # AWS:   `make tf-plan`, `make tf-apply`, `make agent-sandbox`, `make cluster`.
 AGENT_SANDBOX_VERSION ?= v1.0.11
 
-.PHONY: up down status e2e test-all tf-init tf-plan tf-apply agent-sandbox cluster
+.PHONY: up down status obs-up obs-down obs-status e2e test-all tf-init tf-plan tf-apply agent-sandbox cluster
 
 up:
 	python3 local/stack.py up
@@ -12,6 +12,15 @@ down:
 
 status:
 	python3 local/stack.py status
+
+obs-up:
+	python3 local/stack.py obs-up
+
+obs-down:
+	python3 local/stack.py obs-down
+
+obs-status:
+	python3 local/stack.py obs-status
 
 e2e:
 	uv run pytest e2e

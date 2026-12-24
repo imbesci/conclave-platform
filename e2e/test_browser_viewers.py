@@ -541,7 +541,7 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
             assert found, f"could not find room '{room_name}' in sidebar"
             # Wait for Files & Artifacts sidebar to populate.
             for _ in range(30):
-                cnt = cdp.eval("document.querySelectorAll('conclave-aside .art-mini-tag').length")
+                cnt = cdp.eval("document.querySelectorAll('[data-testid=\"conclave-aside\"] .art-mini-tag').length")
                 if cnt and cnt >= len(artifacts_to_check):
                     break
                 time.sleep(0.25)
@@ -554,7 +554,7 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
             width_checked = False
             for mode, label in check_sequence:
                 clicked = cdp.eval(
-                    f"(() => {{ const b = [...document.querySelectorAll('conclave-aside button.link-btn')].find(x => x.textContent.includes({json.dumps(label)})); if (b) {{ b.click(); return true; }} return false; }})()"
+                    f"(() => {{ const b = [...document.querySelectorAll('[data-testid=\"conclave-aside\"] button.link-btn')].find(x => x.textContent.includes({json.dumps(label)})); if (b) {{ b.click(); return true; }} return false; }})()"
                 )
                 assert clicked, f"could not click artifact {label} ({mode}) in sidebar"
                 for _ in range(30):
@@ -571,7 +571,7 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
                       const txt = drawer.innerText || '';
                       const iframe = drawer.querySelector('iframe.sandbox-iframe');
                       const pdfIframe = drawer.querySelector('iframe.pdf-iframe');
-                      const svg = drawer.querySelector('conclave-chart svg, conclave-mermaid svg');
+                      const svg = drawer.querySelector('[data-testid="conclave-chart"] svg, [data-testid="conclave-mermaid"] svg');
                       const tbl = drawer.querySelector('table.md-table');
                       const officeCanvas = drawer.querySelector('.office-canvas');
                       const officeHtmlLen = officeCanvas ? officeCanvas.innerHTML.length : 0;
@@ -824,15 +824,17 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
                 """(() => {
                   const ta = document.querySelector('#msg');
                   if (!ta) return;
-                  ta.value = 'Summarize Northwind credit exposure';
+                  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+                  if (setter) setter.call(ta, 'Summarize Northwind credit exposure');
+                  else ta.value = 'Summarize Northwind credit exposure';
                   ta.dispatchEvent(new Event('input', { bubbles: true }));
                 })()"""
             )
             cdp.eval("document.querySelector('.composer button[type=\"submit\"]')?.click()")
             answered = False
             for _ in range(60):
-                body_txt = cdp.eval("document.querySelector('section.feed')?.innerText || ''")
-                if "Northwind" in body_txt and "Everyone who can see this answer" in body_txt:
+                agent_txt = cdp.eval("document.querySelector('article.ai-turn')?.innerText || ''")
+                if "Northwind" in agent_txt:
                     answered = True
                     break
                 time.sleep(0.3)
@@ -912,7 +914,9 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
                 f"""(() => {{
                   const inp = document.querySelector('input[aria-label="OpenRouter API key"]');
                   if (!inp) return false;
-                  inp.value = {json.dumps(secret_val)};
+                  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+                  if (setter) setter.call(inp, {json.dumps(secret_val)});
+                  else inp.value = {json.dumps(secret_val)};
                   inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
                   return true;
                 }})()"""

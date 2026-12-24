@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Conclave Observatory — Platform Investigation Console</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Left Navigation Rail -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo">CO</div>
+        <div class="brand-meta">
+          <div class="brand-title">Conclave Observatory</div>
+          <div class="brand-sub" id="sidebar-pulse">Connecting…</div>
+        </div>
+      </div>
+
+      <button class="omni-trigger" id="omni-open-btn" title="Global Search across logs, tasks, audit, spaces, broker (⌘K)">
+        <span class="omni-icon">⌕</span>
+        <span>Investigate anything…</span>
+        <kbd>⌘K</kbd>
+      </button>
+
+      <nav class="nav-list" id="nav-list">
+        <div class="nav-sec">Command</div>
+        <button class="nav-item active" data-view="overview"><span class="ni-ic">◈</span>Overview<span class="ni-badge" id="nav-svc-badge"></span></button>
+        <button class="nav-item" data-view="logs"><span class="ni-ic">▤</span>Live Logs<span class="ni-badge warn" id="nav-err-badge"></span></button>
+
+        <div class="nav-sec">Execution</div>
+        <button class="nav-item" data-view="tasks"><span class="ni-ic">⑂</span>Task X-Ray<span class="ni-badge" id="nav-run-badge"></span></button>
+        <button class="nav-item" data-view="traces"><span class="ni-ic">⫴</span>Traces &amp; OTLP</button>
+        <button class="nav-item" data-view="sandboxes"><span class="ni-ic">⬡</span>Sandboxes</button>
+        <button class="nav-item" data-view="workflows"><span class="ni-ic">⟳</span>Workflows &amp; Queues</button>
+
+        <div class="nav-sec">Trust &amp; Governance</div>
+        <button class="nav-item" data-view="audit"><span class="ni-ic">⛓</span>WORM Audit</button>
+        <button class="nav-item" data-view="security"><span class="ni-ic">⛨</span>Security &amp; IFC</button>
+
+        <div class="nav-sec">Data Plane</div>
+        <button class="nav-item" data-view="spaces"><span class="ni-ic">◫</span>Spaces &amp; Data</button>
+        <button class="nav-item" data-view="database"><span class="ni-ic">⊞</span>SQL &amp; Database</button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="foot-pill">
+          <span class="dot ok"></span>
+          <span>Read-Only · Tailnet</span>
+        </div>
+        <button class="icon-btn" id="theme-toggle" title="Toggle Dark / Light Zinc theme">◐</button>
+      </div>
+    </aside>
+
+    <!-- Main Content Plane -->
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-menu-btn" id="mobile-menu-btn" aria-label="Menu">☰</button>
+          <h1 id="view-title">Overview</h1>
+          <span class="topbar-sub" id="view-subtitle">Platform telemetry &amp; topology</span>
+        </div>
+        <div class="topbar-right">
+          <label class="auto-refresh-wrap" title="Auto-refresh interval">
+            <span>Auto</span>
+            <select id="auto-refresh-select">
+              <option value="0">Off</option>
+              <option value="5000">5s</option>
+              <option value="15000" selected>15s</option>
+              <option value="30000">30s</option>
+            </select>
+          </label>
+          <button class="btn sm" id="refresh-btn" title="Refresh current view (R)">↻ Refresh</button>
+          <span class="last-updated" id="last-updated">—</span>
+        </div>
+      </header>
+
+      <main class="content" id="content">
+        <div class="loading-state">Loading Conclave Observatory…</div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Slide-over Deep X-Ray Inspector Drawer -->
+  <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+  <aside class="drawer hidden" id="drawer">
+    <div class="drawer-head">
+      <div class="drawer-titles">
+        <div class="drawer-kicker" id="drawer-kicker">INSPECTOR</div>
+        <h2 id="drawer-title">Details</h2>
+      </div>
+      <div class="drawer-actions">
+        <button class="btn sm ghost" id="drawer-back-btn" style="display:none">← Back</button>
+        <button class="icon-btn" id="drawer-close-btn" title="Close (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <!-- Global Omni-Search Modal (Cmd+K) -->
+  <div class="modal-backdrop hidden" id="omni-backdrop">
+    <div class="omni-modal" role="dialog" aria-modal="true">
+      <div class="omni-input-row">
+        <span class="omni-icon">⌕</span>
+        <input type="text" id="omni-input" placeholder="Search task_id, space_id, sandbox_id, principal, tool, JTI, audit record, or log text…" autocomplete="off" />
+        <kbd>ESC</kbd>
+      </div>
+      <div class="omni-results" id="omni-results">
+        <div class="omni-empty">Type any ID (e.g. <code>t_...</code>, <code>sp_...</code>, <code>sbx_...</code>, <code>kevin</code>, <code>denied</code>, <code>error</code>) to investigate across every Conclave plane.</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

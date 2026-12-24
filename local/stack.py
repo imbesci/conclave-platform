@@ -28,6 +28,9 @@ ROOT = PLATFORM.parent
 STATE = PLATFORM / ".conclave"
 LOGS = STATE / "logs"
 PIDS = STATE / "pids.json"
+OBS_PID = STATE / "obs.pid"
+OBS_PORT = int(os.environ.get("CONCLAVE_OBS_PORT", "8090"))
+OBS_HOST = os.environ.get("CONCLAVE_OBS_HOST", "127.0.0.1")
 PG = os.environ.get("CONCLAVE_PG", "postgresql://postgres@localhost:5432").rstrip("/")
 TOKEN = "dev-service-token"
 
@@ -93,6 +96,8 @@ STAGES = [["temporal", "session", "policy", "broker"], ["crm-mock", "store1", "d
 def env(extra: dict[str, str] | None = None) -> dict[str, str]:
     e = {k: v for k, v in os.environ.items() if not k.startswith("VIRTUAL_ENV")}
     e.update(BASE_ENV)
+    if "OTEL_EXPORTER_OTLP_ENDPOINT" not in e and healthy(f"http://127.0.0.1:{OBS_PORT}/healthz"):
+        e["OTEL_EXPORTER_OTLP_ENDPOINT"] = f"http://127.0.0.1:{OBS_PORT}"
     e.update(extra or {})
     return e
 
@@ -206,11 +211,81 @@ def down() -> None:
     PIDS.unlink(missing_ok=True)
 
 
+def obs_pid() -> int | None:
+    if not OBS_PID.exists():
+        return None
+    try:
+        return int(OBS_PID.read_text().strip())
+    except ValueError:
+        return None
+
+
+def obs_up() -> None:
+    STATE.mkdir(exist_ok=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    pid = obs_pid()
+    health_url = f"http://127.0.0.1:{OBS_PORT}/healthz"
+    if pid and alive(pid) and healthy(health_url):
+        print(f"Conclave Observatory is already running (pid {pid}): http://{OBS_HOST}:{OBS_PORT}")
+        return
+    log = (LOGS / "observability.log").open("ab")
+    cmd = [
+        "uv",
+        "run",
+        "--group",
+        "obs",
+        "--no-sync",
+        "python",
+        "-m",
+        "observability.server",
+        "--host",
+        OBS_HOST,
+        "--port",
+        str(OBS_PORT),
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        cwd=PLATFORM,
+        env=env({"CONCLAVE_OBS_PORT": str(OBS_PORT), "CONCLAVE_OBS_HOST": OBS_HOST}),
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    OBS_PID.write_text(f"{proc.pid}\n")
+    deadline = time.time() + 20
+    while not healthy(health_url):
+        if not alive(proc.pid):
+            sys.exit(f"observability exited; see {LOGS / 'observability.log'}")
+        if time.time() > deadline:
+            sys.exit(f"observability did not become healthy; see {LOGS / 'observability.log'}")
+        time.sleep(0.25)
+    print(f"Conclave Observatory is up (pid {proc.pid}): http://{OBS_HOST}:{OBS_PORT}")
+
+
+def obs_down() -> None:
+    pid = obs_pid()
+    if pid and alive(pid):
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        print(f"  stopped observability (pid {pid})")
+    OBS_PID.unlink(missing_ok=True)
+
+
+def obs_status() -> None:
+    pid = obs_pid()
+    health_url = f"http://127.0.0.1:{OBS_PORT}/healthz"
+    state = "healthy" if pid and alive(pid) and healthy(health_url) else ("running" if pid and alive(pid) else "stopped")
+    print(f"  {'observability':14} {state}  (http://{OBS_HOST}:{OBS_PORT})")
+
+
 def status() -> None:
     for name, *_rest, check in SERVICES:
         pid = pids().get(name)
         state = "healthy" if pid and alive(pid) and healthy(check) else ("running" if pid and alive(pid) else "stopped")
         print(f"  {name:14} {state}")
+    obs_status()
 
 
 if __name__ == "__main__":
@@ -219,6 +294,12 @@ if __name__ == "__main__":
         up()
     elif cmd == "down":
         down()
+    elif cmd == "obs-up":
+        obs_up()
+    elif cmd == "obs-down":
+        obs_down()
+    elif cmd == "obs-status":
+        obs_status()
     elif cmd == "logs":
         print((LOGS / f"{sys.argv[2]}.log").read_text()[-20000:])
     else:
