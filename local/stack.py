@@ -34,6 +34,13 @@ OBS_HOST = os.environ.get("CONCLAVE_OBS_HOST", "127.0.0.1")
 PG = os.environ.get("CONCLAVE_PG", "postgresql://postgres@localhost:5432").rstrip("/")
 TOKEN = "dev-service-token"
 
+
+def _as(role: str, db: str) -> str:
+    """The same Postgres as `CONCLAVE_PG`, signed in as the limited role the service has in production."""
+    scheme, _, rest = PG.partition("://")
+    return f"{scheme}://{role}@{rest.rpartition('@')[2]}/{db}"
+
+
 BASE_ENV = {
     "CONCLAVE_SERVICE_AUTH": "static",
     "CONCLAVE_SERVICE_TOKEN": TOKEN,
@@ -52,6 +59,10 @@ BASE_ENV = {
     "CONCLAVE_AGENTS_DB_URL": f"{PG}/conclave_agents",
     "CONCLAVE_AGENTS_URL": "http://localhost:8401",
     "CONCLAVE_STORE_ADMIN_URL": PG,
+    "STORE1_URL": _as("conclave_mcp_reader", "conclave_store1"),
+    "DOCS_URL": _as("conclave_mcp_reader", "conclave_docs"),
+    "ACTIONS_URL": _as("conclave_actions_writer", "conclave_actions"),
+    "SANDBOX_DB_URL": _as("conclave_sandbox_mcp", "conclave_sandbox"),
     "TEMPORAL_ADDRESS": "localhost:7233",
     "CONCLAVE_EDGE_AUTH": os.environ.get("CONCLAVE_EDGE_AUTH", "dev"),
     "CONCLAVE_EDGE_DEV_AUTH_OK": "1",
