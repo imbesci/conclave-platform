@@ -21,7 +21,10 @@ PIDS_FILE = STATE_DIR / "pids.json"
 OBS_DATA_DIR = STATE_DIR / "observability"
 TRACES_DB_PATH = OBS_DATA_DIR / "traces.db"
 
-PG_BASE = os.environ.get("CONCLAVE_PG", "postgresql://postgres@localhost:5432").rstrip("/")
+# `stack.py obs-up` passes a login that can only read. Started by hand without it, the SQL box stays closed.
+PG_BASE = (
+    os.environ.get("CONCLAVE_OBS_PG") or os.environ.get("CONCLAVE_PG") or "postgresql://postgres@localhost:5432"
+).rstrip("/")
 TEMPORAL_ADDRESS = os.environ.get("TEMPORAL_ADDRESS", "localhost:7233")
 OBS_HOST = os.environ.get("CONCLAVE_OBS_HOST", "127.0.0.1")
 OBS_PORT = int(os.environ.get("CONCLAVE_OBS_PORT", "8090"))

@@ -16,9 +16,9 @@ from pydantic import BaseModel
 
 from . import audit as audit_mod
 from . import db as db_mod
+from . import guard, sandbox_mod, temporal_mod
 from . import harness as harness_mod
 from . import logs as logs_mod
-from . import sandbox_mod, temporal_mod
 from . import system as system_mod
 from . import traces as traces_mod
 from .config import CONCLAVE_DATABASES, LOGS_DIR, OBS_HOST, OBS_PORT, safe_resolve_under
@@ -26,6 +26,7 @@ from .config import CONCLAVE_DATABASES, LOGS_DIR, OBS_HOST, OBS_PORT, safe_resol
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(title="Conclave Observatory", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app.add_middleware(guard.Guard)
 
 
 @app.get("/healthz")
@@ -1108,9 +1109,9 @@ async def api_spaces(
             [*params, limit],
         )
         skills = db_mod.query_all("conclave_app", "SELECT * FROM skill ORDER BY updated_at DESC LIMIT 50")
-        store1_cnt = db_mod.query_scalar("conclave_store1", "SELECT count(*) FROM record")
-        docs_cnt = db_mod.query_scalar("conclave_docs", "SELECT count(*) FROM document")
-        chunks_cnt = db_mod.query_scalar("conclave_docs", "SELECT count(*) FROM chunk")
+        store1_cnt = db_mod.count_rows("conclave_store1", "record")
+        docs_cnt = db_mod.count_rows("conclave_docs", "document")
+        chunks_cnt = db_mod.count_rows("conclave_docs", "chunk")
         return {
             "spaces": rows,
             "skills": skills,
@@ -1253,6 +1254,7 @@ def main() -> None:
     parser.add_argument("--host", default=OBS_HOST)
     parser.add_argument("--port", type=int, default=OBS_PORT)
     args = parser.parse_args()
+    guard.configure(args.host)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 

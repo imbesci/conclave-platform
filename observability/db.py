@@ -73,6 +73,15 @@ def query_scalar(db_name: str, sql: str, params: tuple[Any, ...] | list[Any] = (
         return _serialize(next(iter(row.values())))
 
 
+def count_rows(db_name: str, table: str) -> int:
+    """Rows in a table. Labeled stores hide their rows from this login, so for those it is Postgres's own estimate."""
+    hidden = query_scalar(db_name, "SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass(%s)", (table,))
+    if hidden:
+        estimate = "SELECT n_live_tup FROM pg_stat_user_tables WHERE relid = to_regclass(%s)"
+        return query_scalar(db_name, estimate, (table,)) or 0
+    return query_scalar(db_name, f'SELECT count(*) FROM public."{table}"') or 0
+
+
 def get_databases_overview() -> list[dict[str, Any]]:
     """Return sizes, connection counts, and table lists for all Conclave databases."""
     size_rows = query_all(
@@ -135,7 +144,7 @@ def get_table_schema(db_name: str, table_name: str) -> dict[str, Any]:
         "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = %s",
         (table_name,),
     )
-    count = query_scalar(db_name, f'SELECT count(*) FROM public."{table_name}"')
+    count = count_rows(db_name, table_name)
     return {"db": db_name, "table": table_name, "row_count": count, "columns": columns, "indexes": indexes}
 
 
@@ -181,6 +190,10 @@ def run_readonly_sql(db_name: str, sql: str, max_rows: int = 250) -> dict[str, A
         conn.autocommit = False
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
+            cur.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+            if (cur.fetchone() or {}).get("rolsuper") is not False:
+                # A superuser can read files on the host and stop other sessions, also in a read-only transaction.
+                raise ValueError("Queries need the read-only database login. Start the Observatory with `make obs-up`")
             cur.execute(cleaned)
             cols = [d.name for d in (cur.description or [])]
             raw_rows = cur.fetchmany(max_rows + 1)
