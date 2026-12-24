@@ -102,7 +102,7 @@ resource "aws_s3_bucket_policy" "artifacts" {
         Sid       = "DenyNonConclaveObjectAccess"
         Effect    = "Deny"
         Principal = "*"
-        Action    = ["s3:GetObject", "s3:PutObject"]
+        Action    = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource  = "${aws_s3_bucket.artifacts.arn}/*"
         Condition = {
           ArnNotLike = {
@@ -113,6 +113,24 @@ resource "aws_s3_bucket_policy" "artifacts" {
               "${aws_iam_role.workload["sandbox"].arn}/*",
               aws_iam_role.workload["edge"].arn,
               "${aws_iam_role.workload["edge"].arn}/*",
+            ]
+          }
+        }
+      },
+      {
+        Sid       = "DenyNonSandboxSnapshotAccess"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = [
+          "${aws_s3_bucket.artifacts.arn}/sandbox-snapshots/*",
+          "${aws_s3_bucket.artifacts.arn}/artifacts/sandbox-snapshots/*",
+        ]
+        Condition = {
+          ArnNotLike = {
+            "aws:PrincipalArn" = [
+              aws_iam_role.workload["sandbox"].arn,
+              "${aws_iam_role.workload["sandbox"].arn}/*",
             ]
           }
         }
@@ -128,6 +146,18 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
     status = "Enabled"
     filter {}
     expiration { days = 180 }
+  }
+  rule {
+    id     = "expire-sandbox-snapshots"
+    status = "Enabled"
+    filter { prefix = "sandbox-snapshots/" }
+    expiration { days = 14 }
+  }
+  rule {
+    id     = "expire-sandbox-snapshots-nested"
+    status = "Enabled"
+    filter { prefix = "artifacts/sandbox-snapshots/" }
+    expiration { days = 14 }
   }
 }
 
