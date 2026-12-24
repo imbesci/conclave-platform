@@ -26,6 +26,7 @@ import pytest
 EDGE = os.environ.get("CONCLAVE_EDGE", "http://localhost:8080")
 STATE_DIR = Path(__file__).resolve().parents[1] / ".conclave"
 MAILBOX = Path(os.environ.get("CONCLAVE_MAILBOX", STATE_DIR / "mailbox.jsonl"))
+SERVICE_TOKEN = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
 CANARIES = {"falcon": "CANARY-FALCON-7731", "wealth": "CANARY-WEALTH-4410", "equities": "CANARY-EQ-2209"}
 JWT_RE = re.compile(rb"eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}")
 
@@ -245,7 +246,7 @@ def test_lead_delegates_sandbox_calculation_to_analyst(stack_is_up):
 
 def test_revocation_cancels_in_flight_room_task_immediately(stack_is_up):
     session_url = os.environ.get("CONCLAVE_SESSION_URL", "http://localhost:8101")
-    token = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
+    token = SERVICE_TOKEN
     svc_headers = {"Authorization": f"Bearer {token}", "X-Conclave-Service": "e2e"}
     space = room("ana", ["ben"])
     task = ask("ben", space, "Summarise Northwind exposure and email ana")
@@ -345,7 +346,7 @@ def test_compliance_wall_crossing_release_lineage_worm_and_scim(stack_is_up):
 
     # 5. Native SCIM 2.0 + IdP Drift Reconciliation against session-svc!
     session_url = os.environ.get("CONCLAVE_SESSION_URL", "http://localhost:8101")
-    token = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
+    token = SERVICE_TOKEN
     svc_headers = {"Authorization": f"Bearer {token}", "X-Conclave-Service": "e2e"}
     assert (
         httpx.get(f"{session_url}/scim/v2/ServiceProviderConfig", headers=svc_headers, timeout=10).status_code
@@ -693,7 +694,7 @@ def test_no_credentials_or_plaintext_canaries_in_temporal_db_and_logs(stack_is_u
         for c in CANARIES.values():
             assert c.encode() not in raw, f"canary {c} leaked into {log_file.name}!"
         assert not JWT_RE.search(raw), f"JWT credential found in {log_file.name}"
-        assert b"dev-service-token" not in raw, f"service token found in {log_file.name}"
+        assert SERVICE_TOKEN.encode() not in raw, f"service token found in {log_file.name}"
 
 
 def test_feature5_citations_deliverables_and_teams_bridge(stack_is_up):

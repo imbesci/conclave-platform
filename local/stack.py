@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Run the whole of Conclave on one machine, as plain processes. Standard library only.
 
-    python local/stack.py up        # migrate, seed, start everything, wait until healthy
+    python local/stack.py up        # migrate, start everything, wait until healthy; the first time also seed
+    python local/stack.py up --e2e  # the same, and let `make e2e` run against it
+    python local/stack.py seed      # put the demo firm back as it was; undoes what admins changed
     python local/stack.py status
     python local/stack.py down
     python local/stack.py logs edge
@@ -15,11 +17,14 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
+import shutil
 import signal
 import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -32,7 +37,10 @@ OBS_PID = STATE / "obs.pid"
 OBS_PORT = int(os.environ.get("CONCLAVE_OBS_PORT", "8090"))
 OBS_HOST = os.environ.get("CONCLAVE_OBS_HOST", "127.0.0.1")
 PG = os.environ.get("CONCLAVE_PG", "postgresql://postgres@localhost:5432").rstrip("/")
-TOKEN = "dev-service-token"
+# `make e2e` only runs against a stack that has this file: it holds the address of a stack started for tests.
+E2E_OK = STATE / "e2e-ok"
+SEEDING = STATE / "seeding"  # there while a seed runs, so an interrupted one is done again
+EDGE_URL = "http://localhost:8080"
 
 
 def _as(role: str, db: str) -> str:
@@ -42,8 +50,8 @@ def _as(role: str, db: str) -> str:
 
 
 BASE_ENV = {
+    "HOST": "127.0.0.1",  # sign-in is by name only here, so nothing listens beyond this machine
     "CONCLAVE_SERVICE_AUTH": "static",
-    "CONCLAVE_SERVICE_TOKEN": TOKEN,
     "CONCLAVE_APP_DB_URL": f"{PG}/conclave_app",
     "CONCLAVE_BROKER_KEY_FILE": str(STATE / "broker-es256.pem"),
     "CONCLAVE_SESSION_URL": "http://localhost:8101",
@@ -65,7 +73,7 @@ BASE_ENV = {
     "SANDBOX_DB_URL": _as("conclave_sandbox_mcp", "conclave_sandbox"),
     "TEMPORAL_ADDRESS": "localhost:7233",
     "CONCLAVE_EDGE_AUTH": os.environ.get("CONCLAVE_EDGE_AUTH", "dev"),
-    "CONCLAVE_EDGE_DEV_AUTH_OK": "1",
+    "CONCLAVE_EDGE_DEV_AUTH_OK": "1" if os.environ.get("CONCLAVE_EDGE_AUTH", "dev") == "dev" else "0",
     "CONCLAVE_WEB_DIR": str(ROOT / "conclave-edge" / "web" / "dist" / "browser"),
     "CONCLAVE_MODEL_PROVIDER": os.environ.get("CONCLAVE_MODEL_PROVIDER", "scripted"),
     **{
@@ -127,9 +135,25 @@ STAGES = [["temporal", "session", "policy", "broker"], ["crm-mock", "store1", "d
           ["agents-worker", "agents-api", "edge", *(["chat-adapter"] if _CHAT_ENABLED else [])]]
 
 
+def local_secret(setting: str, file: str) -> str:
+    """A secret only this machine's services share: from the environment, or made once and kept in .conclave/."""
+    if os.environ.get(setting):
+        return os.environ[setting]
+    path = STATE / file
+    if not path.exists():
+        STATE.mkdir(exist_ok=True)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(secrets.token_urlsafe(32))
+    return path.read_text().strip()
+
+
 def env(extra: dict[str, str] | None = None) -> dict[str, str]:
     e = {k: v for k, v in os.environ.items() if not k.startswith("VIRTUAL_ENV")}
     e.update(BASE_ENV)
+    e["CONCLAVE_SERVICE_TOKEN"] = local_secret("CONCLAVE_SERVICE_TOKEN", "service-token")
+    e["CRM_API_KEY"] = local_secret("CRM_API_KEY", "crm-key")
+    if e.get("CONCLAVE_OBS_TOKEN"):
+        e["OTEL_EXPORTER_OTLP_HEADERS"] = "Authorization=" + urllib.parse.quote(f"Bearer {e['CONCLAVE_OBS_TOKEN']}")
     if "OTEL_EXPORTER_OTLP_ENDPOINT" not in e and healthy(f"http://127.0.0.1:{OBS_PORT}/healthz"):
         e["OTEL_EXPORTER_OTLP_ENDPOINT"] = f"http://127.0.0.1:{OBS_PORT}"
     e.update(extra or {})
@@ -191,25 +215,45 @@ def wait(names: list[str], timeout: float = 120) -> None:
         print(f"  ✓ {name}")
 
 
+def psql(db: str, sql: str) -> str:
+    if not shutil.which("psql"):
+        sys.exit("psql is needed to set up the databases")
+    cmd = ["psql", f"{PG}/{db}", "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", sql]
+    return subprocess.run(cmd, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+
+
 def createdb(name: str) -> None:
-    import shutil
-
-    psql = shutil.which("psql")
-    if not psql:
-        sys.exit("psql is needed to create databases")
-    exists = subprocess.run([psql, f"{PG}/postgres", "-Atc", f"select 1 from pg_database where datname = '{name}'"],
-                            capture_output=True, text=True, check=True).stdout.strip()
-    if not exists:
-        subprocess.run([psql, f"{PG}/postgres", "-qc", f'create database "{name}"'], check=True)
+    if not psql("postgres", f"select 1 from pg_database where datname = '{name}'"):
+        psql("postgres", f'create database "{name}"')
 
 
-def up() -> None:
+def seed() -> None:
+    print("seeding the demo firm")
+    SEEDING.touch()
+    run("conclave-data", ["uv", "run", "--no-sync", "conclave-seed"])
+    SEEDING.unlink()
+
+
+def needs_seed() -> bool:
+    """Only an empty or half-seeded stack: seeding again would undo what admins changed since."""
+    return SEEDING.exists() or not psql("conclave_app", "select 1 from principal where not is_service limit 1")
+
+
+def up(for_tests: bool = False) -> None:
     STATE.mkdir(exist_ok=True)
+    new_token = not os.environ.get("CONCLAVE_SERVICE_TOKEN") and not (STATE / "service-token").exists()
+    if new_token and any(alive(pid) for pid in pids().values()):
+        sys.exit("The running services still use the old shared token. Run `make down` first, then `make up`.")
+    E2E_OK.unlink(missing_ok=True)
+    if for_tests:
+        E2E_OK.write_text(EDGE_URL)
     print("databases and migrations")
     for db in ["conclave_app", "conclave_agents", "conclave_sandbox"]:
         createdb(db)
     run("conclave-core", ["uv", "run", "--no-sync", "conclave-db", "migrate"])
     run("conclave-sandbox", ["uv", "run", "--no-sync", "conclave-store-migrate", "sandbox_mcp", "--url", f"{PG}/conclave_sandbox"])
+    for module, db in [("store1_mcp", "conclave_store1"), ("docs_mcp", "conclave_docs"), ("actions_mcp", "conclave_actions")]:
+        run("conclave-data", ["uv", "run", "--no-sync", "conclave-store-migrate", module, "--create-db", "--url", f"{PG}/{db}"])
     web = ROOT / "conclave-edge" / "web"
     dist_index = web / "dist" / "browser" / "index.html"
     src_mtime = max(
@@ -228,13 +272,13 @@ def up() -> None:
         for name in stage:
             start(name)
         wait(stage)
-        if i == 0:
-            print("seeding the demo firm")
-            run("conclave-data", ["uv", "run", "--no-sync", "conclave-seed"])
-    print("\nConclave is up: http://localhost:8080  (Temporal UI: http://localhost:8233)")
+        if i == 0 and needs_seed():
+            seed()
+    print(f"\nConclave is up: {EDGE_URL}  (Temporal UI: http://localhost:8233)")
 
 
 def down() -> None:
+    E2E_OK.unlink(missing_ok=True)
     for name, pid in reversed(list(pids().items())):
         if alive(pid):
             try:
@@ -252,6 +296,21 @@ def obs_pid() -> int | None:
         return int(OBS_PID.read_text().strip())
     except ValueError:
         return None
+
+
+def observer() -> str:
+    """A login that can read tables and activity and nothing else, for the Observatory. Returns its server URL."""
+    psql("postgres", """
+        set client_min_messages = warning;
+        do $$ begin
+          if not exists (select from pg_roles where rolname = 'conclave_observer') then
+            create role conclave_observer;
+          end if;
+        end $$;
+        alter role conclave_observer login nosuperuser nocreatedb nocreaterole nobypassrls;
+        grant pg_read_all_data, pg_read_all_stats to conclave_observer;
+    """)
+    return _as("conclave_observer", "").rstrip("/")
 
 
 def obs_up() -> None:
@@ -280,7 +339,7 @@ def obs_up() -> None:
     proc = subprocess.Popen(
         cmd,
         cwd=PLATFORM,
-        env=env({"CONCLAVE_OBS_PORT": str(OBS_PORT), "CONCLAVE_OBS_HOST": OBS_HOST}),
+        env=env({"CONCLAVE_OBS_PORT": str(OBS_PORT), "CONCLAVE_OBS_HOST": OBS_HOST, "CONCLAVE_OBS_PG": observer()}),
         stdout=log,
         stderr=subprocess.STDOUT,
         start_new_session=True,
@@ -288,7 +347,7 @@ def obs_up() -> None:
     OBS_PID.write_text(f"{proc.pid}\n")
     deadline = time.time() + 20
     while not healthy(health_url):
-        if not alive(proc.pid):
+        if proc.poll() is not None:
             sys.exit(f"observability exited; see {LOGS / 'observability.log'}")
         if time.time() > deadline:
             sys.exit(f"observability did not become healthy; see {LOGS / 'observability.log'}")
@@ -325,7 +384,9 @@ def status() -> None:
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "up":
-        up()
+        up(for_tests="--e2e" in sys.argv)
+    elif cmd == "seed":
+        seed()
     elif cmd == "down":
         down()
     elif cmd == "obs-up":
