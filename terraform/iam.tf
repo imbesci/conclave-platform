@@ -20,7 +20,7 @@ locals {
       namespace = "data", service_account = "conclave-data"
       statements = concat([
         { Effect = "Allow", Action = ["rds-db:connect"], Resource = ["${local.db_user_arn.stores}/conclave_mcp_reader", "${local.db_user_arn.stores}/conclave_actions_writer"] },
-        { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${local.artifacts}/*"] },
+        { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${local.artifacts}/artifacts/*"] },
         { Effect = "Allow", Action = ["bedrock:InvokeModel"], Resource = var.bedrock_model_arns },
         { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = [aws_kms_key.data.arn] },
       ], var.email_identity_arn == "" ? [] : [{ Effect = "Allow", Action = ["ses:SendEmail"], Resource = [var.email_identity_arn] }])
@@ -29,7 +29,8 @@ locals {
       namespace = "sandbox", service_account = "conclave-sandbox-mcp"
       statements = [
         { Effect = "Allow", Action = ["rds-db:connect"], Resource = ["${local.db_user_arn.app}/conclave_sandbox_mcp"] },
-        { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${local.artifacts}/*"] },
+        { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${local.artifacts}/artifacts/*"] },
+        { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource = ["${local.artifacts}/sandbox-snapshots/*", "${local.artifacts}/artifacts/sandbox-snapshots/*"] },
         { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = [aws_kms_key.data.arn] },
       ]
     }
@@ -51,7 +52,7 @@ locals {
     edge = {
       namespace = "edge", service_account = "conclave-edge-api"
       statements = [
-        { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${local.artifacts}/*"] },
+        { Effect = "Allow", Action = ["s3:GetObject"], Resource = ["${local.artifacts}/artifacts/*"] },
         { Effect = "Allow", Action = ["s3:PutObject", "s3:DeleteObject"], Resource = ["${local.artifacts}/artifacts/*/uploads/*"] },
         { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = [aws_kms_key.data.arn] },
       ]

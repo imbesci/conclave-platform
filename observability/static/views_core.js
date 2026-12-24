@@ -839,7 +839,30 @@ export async function renderTaskXRay(bodyEl, taskId) {
         </div>
       `;
     } else if (activeTab === "sandboxes") {
+      const sbxSessions = d.sandbox_sessions || [];
       panel.innerHTML = `
+        ${sbxSessions.length ? `
+          <div class="card" style="margin-bottom:12px">
+            <div class="card-head"><div class="card-title">Python Sessions (${sbxSessions.length})</div></div>
+            <div class="card-body flush tbl-wrap">
+              <table class="tbl">
+                <thead><tr><th>Session ID</th><th>Scope</th><th>State</th><th>Current Sandbox</th><th class="num">Cells</th><th>Last Used</th></tr></thead>
+                <tbody>
+                  ${sbxSessions.map((s) => `
+                    <tr class="clickable" data-inspect-kind="sandbox_session" data-inspect-id="${esc(s.session_id)}">
+                      <td>${entityLink(s.session_id, "sandbox_session")}</td>
+                      <td class="mono" style="font-size:11px">${esc(s.scope_key)}</td>
+                      <td>${statusPill(s.state)}</td>
+                      <td>${s.sandbox_id ? entityLink(s.sandbox_id, "sandbox") : "—"}</td>
+                      <td class="num">${s.cells || 0}</td>
+                      <td class="mono" style="font-size:11px">${fmtTime(s.last_used_at)}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
         <div class="card" style="margin-bottom:12px">
           <div class="card-head"><div class="card-title">Sandboxes (${d.sandboxes.length}) &amp; Execution Events (${d.sandbox_events.length})</div></div>
           <div class="card-body flush tbl-wrap">

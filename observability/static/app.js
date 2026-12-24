@@ -15,6 +15,7 @@ import {
   renderAuditExportDetail,
   renderDatabase,
   renderSandboxDetail,
+  renderSandboxSessionDetail,
   renderSandboxes,
   renderSecurity,
   renderSpaceDetail,
@@ -45,6 +46,7 @@ const ctx = {
   spaceFilters: { kind: "", q: "" },
   secTab: "broker",
   secDecision: "",
+  sbxTab: "sessions",
   wfTab: "temporal",
   sqlState: {
     db: "conclave_app",
@@ -128,6 +130,7 @@ async function openInspector(kind, id, pushHistory = true) {
     task: "TASK X-RAY INSPECTOR",
     space: "SPACE & EPOCH INSPECTOR",
     sandbox: "SANDBOX & WORKSPACE INSPECTOR",
+    sandbox_session: "PYTHON SESSION INSPECTOR",
     workflow: "TEMPORAL WORKFLOW INSPECTOR",
     audit_export: "WORM AUDIT BUNDLE INSPECTOR",
     trace: "OTLP DISTRIBUTED TRACE",
@@ -139,6 +142,7 @@ async function openInspector(kind, id, pushHistory = true) {
     if (kind === "task") await renderTaskXRay(drawerBody, id);
     else if (kind === "space") await renderSpaceDetail(drawerBody, id);
     else if (kind === "sandbox") await renderSandboxDetail(drawerBody, id);
+    else if (kind === "sandbox_session") await renderSandboxSessionDetail(drawerBody, id);
     else if (kind === "workflow") await renderWorkflowDetail(drawerBody, id);
     else if (kind === "audit_export") await renderAuditExportDetail(drawerBody, id);
     else if (kind === "trace") await renderOtlpTraceDetail(drawerBody, id);
@@ -222,10 +226,17 @@ omniInput.addEventListener("input", () => {
             <span class="pill">${esc(s.kind)} · ep ${s.current_epoch}</span>
           </div>`).join("")}</div>`);
       }
+      if ((r.sandbox_sessions || []).length) {
+        secs.push(`<div><div class="omni-sec">Python Sessions (${r.sandbox_sessions.length})</div>${r.sandbox_sessions.map((s) => `
+          <div class="omni-item" data-inspect-kind="sandbox_session" data-inspect-id="${esc(s.session_id)}">
+            <span><code class="mono">${esc(s.session_id)}</code> · ${esc(s.scope_key)}</span>
+            <span>${statusPill(s.state)}</span>
+          </div>`).join("")}</div>`);
+      }
       if (r.sandboxes.length) {
         secs.push(`<div><div class="omni-sec">Sandboxes (${r.sandboxes.length})</div>${r.sandboxes.map((s) => `
           <div class="omni-item" data-inspect-kind="sandbox" data-inspect-id="${esc(s.sandbox_id)}">
-            <span><code class="mono">${esc(s.sandbox_id)}</code> · task ${esc(s.root_task_id)}</span>
+            <span><code class="mono">${esc(s.sandbox_id)}</code> · ${s.root_task_id ? `task ${esc(s.root_task_id)}` : "warm pool"}</span>
             <span>${statusPill(s.status)}</span>
           </div>`).join("")}</div>`);
       }

@@ -94,6 +94,7 @@ releases:
         executor: { image: "{{ .Values.ecrRegistry }}/conclave-executor:{{ .Values.imageTag }}" }
         stateDb: { host: {{ .Values.appDbEndpoint }} }
         artifacts: { base: s3://{{ .Values.artifactBucket }}/artifacts }
+        snapshots: { base: s3://{{ .Values.artifactBucket }}/sandbox-snapshots }
         securityGroups: { executor: {{ .Values.executorSecurityGroup }}, egressProxy: {{ .Values.egressProxySecurityGroup }} }
         egress: { fargateSubnetCidrs: {{ toJson .Values.sandboxSubnetCidrs }} }
 

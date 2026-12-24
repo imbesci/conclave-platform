@@ -268,11 +268,24 @@ SQL_TEMPLATES: list[dict[str, str]] = [
         ),
     },
     {
+        "id": "sandbox_sessions",
+        "title": "Python Sandbox Sessions (Live & Paused)",
+        "db": "conclave_sandbox",
+        "sql": (
+            "SELECT session_id, scope_key, space_id, epoch, state, save_state, save_seq, sandbox_id, started_by,\n"
+            "       background, cells, array_length(variables, 1) AS vars, snapshot_files, snapshot_bytes,\n"
+            "       unsaved_files, last_used_at\n"
+            "FROM sandbox_session\n"
+            "ORDER BY last_used_at DESC\n"
+            "LIMIT 100"
+        ),
+    },
+    {
         "id": "sandbox_activity",
         "title": "Recent Sandbox Executions",
         "db": "conclave_sandbox",
         "sql": (
-            "SELECT e.event_id, e.at, e.sandbox_id, s.root_task_id, s.backend, e.tool, e.detail\n"
+            "SELECT e.event_id, e.at, e.session_id, e.sandbox_id, s.root_task_id, s.backend, e.tool, e.detail\n"
             "FROM sandbox_event e\n"
             "JOIN sandbox s ON s.sandbox_id = e.sandbox_id\n"
             "ORDER BY e.at DESC\n"
