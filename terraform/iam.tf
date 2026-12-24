@@ -125,21 +125,11 @@ resource "aws_iam_role" "lb_controller" {
   })
 }
 
-# The controller's own published policy for the pinned release: writes are limited to resources it tagged for this
-# cluster (elbv2.k8s.aws/cluster), unlike ELB full access.
-data "http" "lb_controller_policy" {
-  url = "https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/${var.lb_controller_version}/docs/install/iam_policy.json"
-  lifecycle {
-    postcondition {
-      condition     = self.status_code == 200 && can(jsondecode(self.response_body).Statement)
-      error_message = "Couldn't fetch the load balancer controller's IAM policy for ${var.lb_controller_version}."
-    }
-  }
-}
-
+# The controller's own published policy, copied from docs/install/iam_policy.json of the release the Helm chart installs
+# (chart 1.13.0 = v2.13.0): writes are limited to resources it tagged for this cluster (elbv2.k8s.aws/cluster).
 resource "aws_iam_policy" "lb_controller" {
   name   = "${local.name}-lb-controller"
-  policy = data.http.lb_controller_policy.response_body
+  policy = file("${path.module}/policies/lb-controller-v2.13.0.json")
 }
 
 resource "aws_iam_role_policy_attachment" "lb_controller" {

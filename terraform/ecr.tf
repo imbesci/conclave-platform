@@ -2,8 +2,9 @@
 resource "aws_ecr_repository" "conclave" {
   for_each = toset(["conclave-core", "conclave-data", "conclave-sandbox-mcp", "conclave-executor", "conclave-agents", "conclave-edge"])
   name     = each.key
-  # MUTABLE allows POC deploys using `latest`; switch to IMMUTABLE once all environments pin commit SHA tags.
-  image_tag_mutability = "MUTABLE"
+  # A tag names one build for good, so every pod of a release runs the same code. Push each build under its commit SHA.
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = var.disposable
   image_scanning_configuration {
     scan_on_push = true
   }

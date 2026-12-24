@@ -15,6 +15,16 @@ resource "aws_db_subnet_group" "main" {
   subnet_ids = aws_subnet.private[*].id
 }
 
+# Refuse any connection without TLS. Aurora 16 accepts them by default.
+resource "aws_rds_cluster_parameter_group" "db" {
+  name   = "${local.name}-postgresql16"
+  family = "aurora-postgresql16"
+  parameter {
+    name  = "rds.force_ssl"
+    value = "1"
+  }
+}
+
 # Three isolated Aurora Serverless v2 clusters:
 # - "app":      core, agents state and sandbox state (Multi-AZ: 2 instances)
 # - "stores":   data stores (store 1, documents/pgvector, actions outbox)
@@ -28,11 +38,14 @@ resource "aws_rds_cluster" "db" {
   manage_master_user_password         = true
   iam_database_authentication_enabled = true
   db_subnet_group_name                = aws_db_subnet_group.main.name
+  db_cluster_parameter_group_name     = aws_rds_cluster_parameter_group.db.name
   vpc_security_group_ids              = [aws_security_group.rds.id]
   storage_encrypted                   = true
   kms_key_id                          = aws_kms_key.data.arn
   backup_retention_period             = 14
   deletion_protection                 = var.rds_deletion_protection
+  skip_final_snapshot                 = var.disposable
+  final_snapshot_identifier           = var.disposable ? null : "${local.name}-${each.key}-final"
   copy_tags_to_snapshot               = true
   serverlessv2_scaling_configuration {
     min_capacity = 0.5
@@ -62,7 +75,14 @@ resource "aws_rds_cluster_instance" "app_reader" {
 }
 
 resource "aws_s3_bucket" "artifacts" {
-  bucket = "${local.name}-artifacts-${data.aws_caller_identity.me.account_id}"
+  bucket        = "${local.name}-artifacts-${data.aws_caller_identity.me.account_id}"
+  force_destroy = var.disposable
+}
+
+# Keeps replaced and deleted files for a while, so a database restored to an earlier time still finds its files.
+resource "aws_s3_bucket_versioning" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  versioning_configuration { status = "Enabled" }
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
@@ -102,7 +122,7 @@ resource "aws_s3_bucket_policy" "artifacts" {
         Sid       = "DenyNonConclaveObjectAccess"
         Effect    = "Deny"
         Principal = "*"
-        Action    = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Action    = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
         Resource  = "${aws_s3_bucket.artifacts.arn}/*"
         Condition = {
           ArnNotLike = {
@@ -121,7 +141,7 @@ resource "aws_s3_bucket_policy" "artifacts" {
         Sid       = "DenyNonSandboxSnapshotAccess"
         Effect    = "Deny"
         Principal = "*"
-        Action    = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:PutObjectTagging"]
+        Action    = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion", "s3:AbortMultipartUpload", "s3:PutObjectTagging"]
         Resource = [
           "${aws_s3_bucket.artifacts.arn}/sandbox-snapshots/*",
           "${aws_s3_bucket.artifacts.arn}/artifacts/sandbox-snapshots/*",
@@ -140,7 +160,8 @@ resource "aws_s3_bucket_policy" "artifacts" {
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
-  bucket = aws_s3_bucket.artifacts.id
+  bucket     = aws_s3_bucket.artifacts.id
+  depends_on = [aws_s3_bucket_versioning.artifacts]
   # Room files, data rooms, calculators and answers point to objects under artifacts/ for as long as they exist, and
   # the database doesn't know when S3 removes one. So nothing there expires by age unless artifact_expiry_days asks for
   # it. Live sandbox-snapshots/ blobs are retained for as long as a live manifest references them, and deleted
@@ -153,6 +174,27 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
       filter { prefix = "artifacts/" }
       expiration { days = rule.value }
     }
+  }
+  # Old versions of replaced and deleted files, for as long as a database can be restored to a time that used them.
+  rule {
+    id     = "expire-old-versions"
+    status = "Enabled"
+    filter {}
+    noncurrent_version_expiration { noncurrent_days = var.artifact_history_days }
+    expiration { expired_object_delete_marker = true }
+  }
+  # Sandboxes save often, and a saved session is itself only kept for 7 days.
+  rule {
+    id     = "expire-old-snapshot-versions"
+    status = "Enabled"
+    filter { prefix = "sandbox-snapshots/" }
+    noncurrent_version_expiration { noncurrent_days = min(7, var.artifact_history_days) }
+  }
+  rule {
+    id     = "expire-old-snapshot-versions-nested"
+    status = "Enabled"
+    filter { prefix = "artifacts/sandbox-snapshots/" }
+    noncurrent_version_expiration { noncurrent_days = min(7, var.artifact_history_days) }
   }
   rule {
     id     = "abort-artifact-multipart"
@@ -201,6 +243,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
 resource "aws_s3_bucket" "audit" {
   bucket              = "${local.name}-audit-${data.aws_caller_identity.me.account_id}"
   object_lock_enabled = true
+  force_destroy       = var.disposable && var.audit_object_lock_mode == "GOVERNANCE"
 }
 
 resource "aws_s3_bucket_object_lock_configuration" "audit" {
@@ -258,6 +301,11 @@ resource "aws_efs_file_system" "harness" {
   encrypted       = true
   kms_key_id      = aws_kms_key.data.arn
   throughput_mode = "elastic"
+}
+
+resource "aws_efs_backup_policy" "harness" {
+  file_system_id = aws_efs_file_system.harness.id
+  backup_policy { status = "ENABLED" }
 }
 
 resource "aws_efs_mount_target" "harness" {

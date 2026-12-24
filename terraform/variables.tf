@@ -19,9 +19,14 @@ variable "kubernetes_version" {
 }
 
 variable "admin_role_arns" {
-  description = "IAM roles given cluster-admin through EKS access entries"
+  description = "IAM roles (or users) given cluster-admin through EKS access entries; nobody else gets in, not even whoever runs Terraform"
   type        = list(string)
-  default     = []
+  validation {
+    condition = length(var.admin_role_arns) > 0 && alltrue([
+      for arn in var.admin_role_arns : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/.+$", arn))
+    ])
+    error_message = "Give at least one IAM role ARN like arn:aws:iam::<ACCOUNT_ID>:role/<ROLE>. An sts assumed-role ARN doesn't work here."
+  }
 }
 
 variable "bedrock_model_arns" {
@@ -40,10 +45,22 @@ variable "email_identity_arn" {
   default     = ""
 }
 
-variable "lb_controller_version" {
-  description = "AWS Load Balancer Controller release whose published IAM policy is used; keep in step with the Helm chart"
-  type        = string
-  default     = "v2.13.0"
+variable "dns_allowed_domains" {
+  description = "Names the VPC may look up besides AWS and the image registries: the identity provider, the model provider, the CRM, chat, mail and push services in use, and every host in the sandbox chart's egress.allowed. \"*.x.com\" covers subdomains, \"x.com\" only itself. Everything else gets no answer"
+  type        = list(string)
+  default     = []
+}
+
+variable "log_retention_days" {
+  description = "Days CloudWatch keeps container logs, among them the egress proxy's record of outbound attempts"
+  type        = number
+  default     = 90
+}
+
+variable "disposable" {
+  description = "Test environments only: `terraform destroy` also deletes the files, images and databases, with no final snapshot. Apply it before destroying"
+  type        = bool
+  default     = false
 }
 
 variable "eks_public_access_cidrs" {
@@ -71,7 +88,17 @@ variable "audit_object_lock_years" {
 }
 
 variable "artifact_expiry_days" {
-  description = "Delete every file under artifacts/ this many days after it was written, also when a room still uses it; 0 keeps files. Set it only when a retention rule demands it"
+  description = "Delete every file under artifacts/ this many days after it was written, also when a room still uses it; 0 keeps files. Set it only when a retention rule demands it. The deleted file stays recoverable for artifact_history_days more"
   type        = number
   default     = 0
+}
+
+variable "artifact_history_days" {
+  description = "Days a replaced or deleted file stays recoverable; keep it longer than the 14 days a database can be restored to"
+  type        = number
+  default     = 30
+  validation {
+    condition     = var.artifact_history_days >= 1
+    error_message = "Use 1 day or more."
+  }
 }

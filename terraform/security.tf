@@ -22,7 +22,7 @@ resource "aws_vpc_security_group_egress_rule" "executor_to_proxy" {
 
 resource "aws_vpc_security_group_egress_rule" "executor_to_ecr" {
   security_group_id            = aws_security_group.executor.id
-  referenced_security_group_id = aws_security_group.endpoints.id
+  referenced_security_group_id = aws_security_group.ecr_endpoints.id
   ip_protocol                  = "tcp"
   from_port                    = 443
   to_port                      = 443

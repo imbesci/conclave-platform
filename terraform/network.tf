@@ -101,7 +101,19 @@ resource "aws_security_group" "endpoints" {
     protocol    = "tcp"
     cidr_blocks = local.private_cidrs
   }
-  # Fargate pulls executor images through the pod's network, so ECR must be reachable from the sandbox subnets.
+}
+
+# The two ECR endpoints have their own group. Fargate pulls executor images through the pod's network, so sandboxes must
+# reach ECR, but none of the other AWS endpoints: those would carry data out past the egress proxy.
+resource "aws_security_group" "ecr_endpoints" {
+  name   = "${local.name}-ecr-endpoints"
+  vpc_id = aws_vpc.main.id
+  ingress {
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = local.private_cidrs
+  }
   ingress {
     from_port       = 443
     to_port         = 443
@@ -132,13 +144,14 @@ resource "aws_vpc_endpoint" "s3_sandbox" {
 
 # ECR is reachable from nodes and sandbox subnets for image pulls: full access to this account's registries plus
 # read-only pulls from the official AWS EKS add-ons account (602401143452) for VPC CNI, kube-proxy, and CoreDNS (H9).
+# Callers must sign in as this account. With someone else's keys, even a refused call leaves its text in their CloudTrail.
 resource "aws_vpc_endpoint" "ecr" {
   for_each            = toset(["ecr.api", "ecr.dkr"])
   vpc_id              = aws_vpc.main.id
   service_name        = "com.amazonaws.${var.region}.${each.key}"
   vpc_endpoint_type   = "Interface"
   subnet_ids          = aws_subnet.private[*].id
-  security_group_ids  = [aws_security_group.endpoints.id]
+  security_group_ids  = [aws_security_group.ecr_endpoints.id]
   private_dns_enabled = true
   policy = jsonencode({
     Version = "2012-10-17"
@@ -149,7 +162,10 @@ resource "aws_vpc_endpoint" "ecr" {
         Principal = "*"
         Action    = "*"
         Resource  = "*"
-        Condition = { StringEquals = { "aws:ResourceAccount" = data.aws_caller_identity.me.account_id } }
+        Condition = { StringEquals = {
+          "aws:ResourceAccount"  = data.aws_caller_identity.me.account_id
+          "aws:PrincipalAccount" = data.aws_caller_identity.me.account_id
+        } }
       },
       {
         Sid       = "AllowEksAddonsReadOnlyPull"
@@ -157,7 +173,10 @@ resource "aws_vpc_endpoint" "ecr" {
         Principal = "*"
         Action    = ["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage"]
         Resource  = "arn:aws:ecr:${var.region}:602401143452:repository/*"
-        Condition = { StringEquals = { "aws:ResourceAccount" = "602401143452" } }
+        Condition = { StringEquals = {
+          "aws:ResourceAccount"  = "602401143452"
+          "aws:PrincipalAccount" = data.aws_caller_identity.me.account_id
+        } }
       },
       {
         Sid       = "AllowEcrAuthToken"
@@ -165,17 +184,41 @@ resource "aws_vpc_endpoint" "ecr" {
         Principal = "*"
         Action    = ["ecr:GetAuthorizationToken"]
         Resource  = "*"
+        Condition = { StringEquals = { "aws:PrincipalAccount" = data.aws_caller_identity.me.account_id } }
       },
     ]
   })
 }
 
+locals {
+  interface_endpoints = toset(["sts", "logs", "kms", "secretsmanager", "bedrock-runtime", "eks", "eks-auth", "elasticfilesystem", "email-smtp", "xray"])
+}
+
+data "aws_vpc_endpoint_service" "interface" {
+  for_each     = local.interface_endpoints
+  service_name = "com.amazonaws.${var.region}.${each.key}"
+  service_type = "Interface"
+}
+
+# Only this account's credentials work through these endpoints, so a pod can't use them with keys it was handed to put
+# data in another account. A few services don't take endpoint policies; AWS says which.
 resource "aws_vpc_endpoint" "interface" {
-  for_each            = toset(["sts", "logs", "kms", "secretsmanager", "bedrock-runtime", "eks", "eks-auth", "elasticfilesystem", "email-smtp", "xray"])
+  for_each            = local.interface_endpoints
   vpc_id              = aws_vpc.main.id
   service_name        = "com.amazonaws.${var.region}.${each.key}"
   vpc_endpoint_type   = "Interface"
   subnet_ids          = aws_subnet.private[*].id
   security_group_ids  = [aws_security_group.endpoints.id]
   private_dns_enabled = true
+  policy = data.aws_vpc_endpoint_service.interface[each.key].vpc_endpoint_policy_supported ? jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "OwnAccountOnly"
+      Effect    = "Allow"
+      Principal = "*"
+      Action    = "*"
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:PrincipalAccount" = data.aws_caller_identity.me.account_id } }
+    }]
+  }) : null
 }

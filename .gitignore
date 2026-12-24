@@ -5,6 +5,8 @@ __pycache__/
 *.tfstate*
 terraform/*.plan
 terraform/terraform.tfvars
+terraform/backend.hcl
+terraform/backend_override.tf
 cluster/values/env.yaml
 .pytest_cache/
 .ruff_cache/

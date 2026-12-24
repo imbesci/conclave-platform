@@ -1,11 +1,10 @@
 terraform {
-  required_version = ">= 1.6"
+  required_version = ">= 1.10"
   required_providers {
-    aws  = { source = "hashicorp/aws", version = "~> 6.0" }
-    http = { source = "hashicorp/http", version = "~> 3.4" }
+    aws = { source = "hashicorp/aws", version = "~> 6.0" }
   }
-  # Configure a remote backend per environment, e.g.:
-  # backend "s3" { bucket = "acme-tfstate", key = "conclave/prod.tfstate", region = "us-east-1", use_lockfile = true }
+  # State is shared and locked in S3. Its settings are in backend.hcl (see backend.example.hcl); `make tf-init` reads it.
+  backend "s3" {}
 }
 
 provider "aws" {

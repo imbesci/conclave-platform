@@ -27,13 +27,19 @@ resource "aws_eks_cluster" "main" {
     endpoint_public_access  = length(var.eks_public_access_cidrs) > 0
     public_access_cidrs     = length(var.eks_public_access_cidrs) > 0 ? var.eks_public_access_cidrs : null
   }
-  access_config { authentication_mode = "API" }
+  # Admins come only from admin_role_arns. An automatic entry for whoever runs Terraform would clash with theirs.
+  access_config {
+    authentication_mode                         = "API"
+    bootstrap_cluster_creator_admin_permissions = false
+  }
   encryption_config {
     resources = ["secrets"]
     provider { key_arn = aws_kms_key.eks.arn }
   }
   enabled_cluster_log_types = ["api", "audit", "authenticator"]
   depends_on                = [aws_iam_role_policy_attachment.cluster]
+  # Used only when the cluster is made; a change later would replace a running cluster.
+  lifecycle { ignore_changes = [access_config[0].bootstrap_cluster_creator_admin_permissions] }
 }
 
 resource "aws_eks_access_entry" "admins" {
