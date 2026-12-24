@@ -272,8 +272,9 @@ SQL_TEMPLATES: list[dict[str, str]] = [
         "title": "Python Sandbox Sessions (Live & Paused)",
         "db": "conclave_sandbox",
         "sql": (
-            "SELECT session_id, scope_key, space_id, epoch, state, sandbox_id, started_by,\n"
-            "       background, cells, array_length(variables, 1) AS vars, snapshot_bytes, last_used_at\n"
+            "SELECT session_id, scope_key, space_id, epoch, state, save_state, save_seq, sandbox_id, started_by,\n"
+            "       background, cells, array_length(variables, 1) AS vars, snapshot_files, snapshot_bytes,\n"
+            "       unsaved_files, last_used_at\n"
             "FROM sandbox_session\n"
             "ORDER BY last_used_at DESC\n"
             "LIMIT 100"

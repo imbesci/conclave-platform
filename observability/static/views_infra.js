@@ -500,15 +500,21 @@ export async function renderSandboxes(el, ctx) {
   });
 
   const panel = el.querySelector("#sbx-panel");
+  const savePill = (state, unsaved) => {
+    const st = state || "none";
+    const cls = st === "saved" ? "ok" : st === "partial" ? "warn" : st === "failed" ? "err" : "";
+    const extra = (unsaved || []).length ? ` · ${unsaved.length} unsaved` : "";
+    return `<span class="pill ${cls}">${esc(st)}${extra}</span>`;
+  };
   if (tab === "sessions") {
     panel.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <div class="card-title">Conversation Python Sessions (${sessions.length}) — Click a session to inspect inputs, cells, snapshot &amp; leases</div>
+          <div class="card-title">Conversation Python Sessions (${sessions.length}) — Click a session to inspect inputs, cells, incremental saves &amp; leases</div>
         </div>
         <div class="card-body flush tbl-wrap">
           <table class="tbl">
-            <thead><tr><th>Session ID</th><th>Scope</th><th>Space / Ep</th><th>State</th><th>Current Sandbox</th><th>Started By</th><th class="num">Cells / Vars</th><th>Snapshot</th><th>Labels</th><th>Last Used</th></tr></thead>
+            <thead><tr><th>Session ID</th><th>Scope</th><th>Space / Ep</th><th>State</th><th>Current Sandbox</th><th>Started By</th><th class="num">Cells / Vars</th><th>Durable Save</th><th>Labels</th><th>Last Used</th></tr></thead>
             <tbody>
               ${sessions.map((s) => `
                 <tr class="clickable" data-inspect-kind="sandbox_session" data-inspect-id="${esc(s.session_id)}">
@@ -519,7 +525,7 @@ export async function renderSandboxes(el, ctx) {
                   <td>${s.sandbox_id ? entityLink(s.sandbox_id, "sandbox") : `<span style="color:var(--muted)">—</span>`}</td>
                   <td>${esc(s.started_by)}</td>
                   <td class="num mono">${s.cells || 0} / ${(s.variables || []).length}</td>
-                  <td class="mono" style="font-size:11px">${s.snapshot_bytes ? `${fmtBytes(s.snapshot_bytes)} (${s.snapshot_files || 0}f)` : "—"}</td>
+                  <td class="mono" style="font-size:11px">${savePill(s.save_state, s.unsaved_files)} ${s.snapshot_bytes ? `<span style="color:var(--muted)">${fmtBytes(s.snapshot_bytes)} (${s.snapshot_files || 0}f · #${s.save_seq || 0})</span>` : ""}</td>
                   <td class="mono" style="font-size:11px">${(s.label_ids || []).map((l) => `L${l}`).join(", ") || "—"}</td>
                   <td class="mono" style="font-size:11px">${fmtRelTime(s.last_used_at)}</td>
                 </tr>
@@ -563,13 +569,24 @@ export async function renderSandboxSessionDetail(bodyEl, sessionId) {
   bodyEl.innerHTML = `<div class="loading-state">Loading session ${esc(sessionId)}…</div>`;
   const d = await api(`/api/sandbox-sessions/${encodeURIComponent(sessionId)}`);
   const s = d.session;
+  const bs = d.blob_stats || {};
+  const saveCls = s.save_state === "saved" ? "ok" : s.save_state === "partial" ? "warn" : s.save_state === "failed" ? "err" : "";
   bodyEl.innerHTML = `
     <div class="kpi-grid">
       <div class="kpi"><div class="kpi-label">State</div><div style="margin-top:4px">${statusPill(s.state)} ${s.background ? `<span class="pill">background</span>` : `<span class="pill accent">chat</span>`}</div></div>
-      <div class="kpi"><div class="kpi-label">Space / Epoch</div><div style="margin-top:4px">${entityLink(s.space_id, "space")} · ep ${s.epoch}</div></div>
-      <div class="kpi"><div class="kpi-label">Current Sandbox</div><div style="margin-top:4px">${s.sandbox_id ? entityLink(s.sandbox_id, "sandbox") : `<span style="color:var(--muted)">none (${esc(s.state)})</span>`}</div></div>
+      <div class="kpi"><div class="kpi-label">Durable Save</div><div style="margin-top:4px"><span class="pill ${saveCls}">${esc(s.save_state || "none")}</span> <span class="mono" style="font-size:11px">seq #${s.save_seq || 0}</span></div><div class="kpi-sub">${s.snapshot_at ? `saved ${fmtRelTime(s.snapshot_at)}` : "no saves yet"} · ${bs.uploaded_blobs || 0} blobs</div></div>
+      <div class="kpi"><div class="kpi-label">Current Sandbox</div><div style="margin-top:4px">${s.sandbox_id ? entityLink(s.sandbox_id, "sandbox") : `<span style="color:var(--muted)">none (${esc(s.state)})</span>`}</div><div class="kpi-sub">${entityLink(s.space_id, "space")} · ep ${s.epoch}</div></div>
       <div class="kpi"><div class="kpi-label">Cells / Variables</div><div class="kpi-val" style="font-size:17px">${s.cells || 0} / ${(s.variables || []).length}</div></div>
     </div>
+
+    ${s.save_error || (s.unsaved_files || []).length ? `
+      <div class="${s.save_state === "failed" ? "err-banner" : "card"}" style="margin-bottom:12px${s.save_state !== "failed" ? ";border-color:var(--warn-ink)" : ""}">
+        <div style="${s.save_state !== "failed" ? "padding:10px 12px" : ""}">
+          <b>Save status (${esc(s.save_state || "unknown")}):</b> ${esc(s.save_error || "some files could not be saved")}
+          ${(s.unsaved_files || []).length ? `<div class="mono" style="margin-top:4px;font-size:11px">Unsaved files (${s.unsaved_files.length}): ${(s.unsaved_files || []).map((f) => esc(f)).join(", ")}</div>` : ""}
+        </div>
+      </div>
+    ` : ""}
 
     <div class="card" style="margin-bottom:12px">
       <div class="card-head"><div class="card-title">Session Metadata</div></div>
@@ -578,7 +595,7 @@ export async function renderSandboxSessionDetail(bodyEl, sessionId) {
           <span>Scope: <b>${esc(s.scope_key)}</b></span>
           <span>Started by: <b>${esc(s.started_by)}</b></span>
           <span>Labels: <b>${(s.label_ids || []).map((l) => `L${l}`).join(", ") || "none"}</b></span>
-          <span>Snapshot: <b>${s.snapshot_bytes ? `${fmtBytes(s.snapshot_bytes)} (${s.snapshot_files || 0} files)` : "none"}</b></span>
+          <span>Saved workspace: <b>${s.snapshot_bytes ? `${fmtBytes(s.snapshot_bytes)} (${s.snapshot_files || 0} files, ${bs.uploaded_blobs || 0} blobs)` : "none"}</b></span>
           ${s.close_reason ? `<span>Closed: <b>${esc(s.close_reason)}</b></span>` : ""}
         </div>
         ${(s.variables || []).length ? `<div style="margin-top:8px"><span style="font-size:11px;color:var(--muted)">In-memory variables:</span> ${(s.variables || []).map((v) => `<span class="pill" style="margin:2px">${esc(v)}</span>`).join("")}</div>` : ""}

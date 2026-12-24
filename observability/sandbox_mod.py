@@ -25,6 +25,18 @@ def has_sessions_table() -> bool:
         return False
 
 
+def has_blob_table() -> bool:
+    try:
+        return bool(
+            query_scalar(
+                "conclave_sandbox",
+                "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'sandbox_blob')",
+            )
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _work_root(sandbox_id: str) -> Path | None:
     """Resolve the sandbox's work directory only (never exposing sibling ``ctl/`` supervisor directory)."""
     if not SANDBOX_DIR.exists():
@@ -48,12 +60,18 @@ def list_sessions(state: str | None = None, limit: int = 120) -> list[dict[str, 
         where = "WHERE s.state = %s"
         params.append(state)
     params.append(max(1, min(limit, 300)))
+    blob_col = (
+        "(SELECT count(*) FROM sandbox_blob bl WHERE bl.session_id = s.session_id AND bl.uploaded) AS blob_count,"
+        if has_blob_table()
+        else "0 AS blob_count,"
+    )
     return query_all(
         "conclave_sandbox",
         f"""
         SELECT s.*,
                b.status AS sandbox_status,
                b.backend AS sandbox_backend,
+               {blob_col}
                (SELECT count(*) FROM sandbox_input i WHERE i.session_id = s.session_id) AS input_count,
                (SELECT count(*) FROM sandbox_lease l WHERE l.session_id = s.session_id AND l.expires_at > now()) AS active_leases,
                (SELECT count(*) FROM sandbox_event e WHERE e.session_id = s.session_id) AS event_count
@@ -105,6 +123,18 @@ def get_session_detail(session_id: str) -> dict[str, Any] | None:
         "SELECT * FROM sandbox_event WHERE session_id = %s ORDER BY at ASC LIMIT 200",
         (session_id,),
     )
+    blob_stats = (
+        query_one(
+            "conclave_sandbox",
+            """SELECT count(*) FILTER (WHERE uploaded) AS uploaded_blobs,
+                      coalesce(sum(bytes) FILTER (WHERE uploaded), 0) AS stored_bytes,
+                      count(*) FILTER (WHERE not uploaded OR last_ref_seq < %s) AS pending_gc_blobs
+               FROM sandbox_blob WHERE session_id = %s""",
+            (int(sess.get("save_seq") or 0), session_id),
+        )
+        if has_blob_table()
+        else {"uploaded_blobs": 0, "stored_bytes": 0, "pending_gc_blobs": 0}
+    )
     return {
         "session": sess,
         "sandbox": sbx,
@@ -113,6 +143,7 @@ def get_session_detail(session_id: str) -> dict[str, Any] | None:
         "leases": leases,
         "tasks": tasks,
         "events": events,
+        "blob_stats": blob_stats or {"uploaded_blobs": 0, "stored_bytes": 0, "pending_gc_blobs": 0},
     }
 
 
