@@ -30,7 +30,7 @@ locals {
       statements = [
         { Effect = "Allow", Action = ["rds-db:connect"], Resource = ["${local.db_user_arn.app}/conclave_sandbox_mcp"] },
         { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = ["${local.artifacts}/artifacts/*"] },
-        { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource = ["${local.artifacts}/sandbox-snapshots/*", "${local.artifacts}/artifacts/sandbox-snapshots/*"] },
+        { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:PutObjectTagging"], Resource = ["${local.artifacts}/sandbox-snapshots/*", "${local.artifacts}/artifacts/sandbox-snapshots/*"] },
         { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = [aws_kms_key.data.arn] },
       ]
     }

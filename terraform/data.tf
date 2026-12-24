@@ -121,7 +121,7 @@ resource "aws_s3_bucket_policy" "artifacts" {
         Sid       = "DenyNonSandboxSnapshotAccess"
         Effect    = "Deny"
         Principal = "*"
-        Action    = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Action    = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:PutObjectTagging"]
         Resource = [
           "${aws_s3_bucket.artifacts.arn}/sandbox-snapshots/*",
           "${aws_s3_bucket.artifacts.arn}/artifacts/sandbox-snapshots/*",
@@ -141,22 +141,48 @@ resource "aws_s3_bucket_policy" "artifacts" {
 
 resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
   bucket = aws_s3_bucket.artifacts.id
+  # Only regular artifacts under artifacts/ expire on a fixed schedule; live sandbox-snapshots/ blobs
+  # are retained for as long as a live manifest references them, and deleted explicitly by sandbox-mcp
+  # when unreferenced (GC) or when a session closes/expires.
   rule {
     id     = "expire"
     status = "Enabled"
-    filter {}
+    filter { prefix = "artifacts/" }
     expiration { days = 180 }
   }
   rule {
-    id     = "expire-sandbox-snapshots"
+    id     = "abort-sandbox-multipart"
     status = "Enabled"
     filter { prefix = "sandbox-snapshots/" }
+    abort_incomplete_multipart_upload { days_after_initiation = 1 }
+  }
+  rule {
+    id     = "abort-sandbox-multipart-nested"
+    status = "Enabled"
+    filter { prefix = "artifacts/sandbox-snapshots/" }
+    abort_incomplete_multipart_upload { days_after_initiation = 1 }
+  }
+  # Safety-net expiration only for objects explicitly tagged retired after a failed DeleteObject on a closed/GC'd session.
+  rule {
+    id     = "expire-retired-sandbox-snapshots"
+    status = "Enabled"
+    filter {
+      and {
+        prefix = "sandbox-snapshots/"
+        tags   = { "conclave-retention" = "retired" }
+      }
+    }
     expiration { days = 14 }
   }
   rule {
-    id     = "expire-sandbox-snapshots-nested"
+    id     = "expire-retired-sandbox-snapshots-nested"
     status = "Enabled"
-    filter { prefix = "artifacts/sandbox-snapshots/" }
+    filter {
+      and {
+        prefix = "artifacts/sandbox-snapshots/"
+        tags   = { "conclave-retention" = "retired" }
+      }
+    }
     expiration { days = 14 }
   }
 }
