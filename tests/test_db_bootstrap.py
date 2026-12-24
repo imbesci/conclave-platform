@@ -13,6 +13,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "db-bootstrap.sh"
 PG = os.environ.get("CONCLAVE_TEST_PG", "").rstrip("/")
 ADMIN = "bootstrap_admin"
 DATABASES = ["conclave_agents", "temporal", "temporal_visibility"]
+ROLES = ["temporal", "conclave_agents", ADMIN]
 
 pytestmark = pytest.mark.skipif(not PG or not shutil.which("psql"), reason="needs psql and CONCLAVE_TEST_PG")
 
@@ -31,16 +32,17 @@ def as_role(role: str) -> str:
 def admin():
     """An admin like the RDS master user: may create roles and databases, but is no superuser."""
 
-    def clean() -> None:
-        for name in DATABASES:
-            psql(f"{PG}/postgres", f"drop database if exists {name} with (force)")
-        for role in ["temporal", "conclave_agents", ADMIN]:
-            psql(f"{PG}/postgres", f"drop role if exists {role}")
-
-    clean()
+    in_use = psql(f"{PG}/postgres", f"""
+        select datname from pg_database where datname in ({", ".join(f"'{n}'" for n in DATABASES)})
+        union select rolname from pg_roles where rolname in ({", ".join(f"'{n}'" for n in ROLES)})""")
+    if in_use:
+        pytest.skip(f"this Postgres already has {in_use.split()}; not touching them")
     psql(f"{PG}/postgres", f"create role {ADMIN} login createdb createrole")
     yield as_role(ADMIN)
-    clean()
+    for name in DATABASES:
+        psql(f"{PG}/postgres", f"drop database if exists {name} with (force)")
+    for role in ROLES:
+        psql(f"{PG}/postgres", f"drop role if exists {role}")
 
 
 def bootstrap(admin: str, password: str) -> None:

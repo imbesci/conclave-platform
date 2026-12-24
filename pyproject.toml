@@ -19,7 +19,8 @@ obs = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["e2e"]
+testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-q"
 
 [tool.ruff]

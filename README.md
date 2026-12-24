@@ -119,9 +119,8 @@ flowchart TB
 
 ```sh
 docker compose up -d postgres        # or any Postgres 16 with pgvector on :5432, trust auth
-make up                              # migrate, seed the demo firm, start all 14 processes
+make up                              # migrate, start all 14 processes; the first time also seed the demo firm
 open http://localhost:8080           # sign in as ana, ben, chloe or dana
-make e2e
 make down
 ```
 
@@ -131,6 +130,15 @@ the agent worker and API, and the edge. Logs, files, the outbox mailbox and agen
 are scripted by default; set `CONCLAVE_MODEL_PROVIDER=openrouter` + `OPENROUTER_API_KEY` + `CONCLAVE_MODEL_ID` (for
 example `CONCLAVE_MODEL_ID=openai/gpt-4o`, or configure an encrypted OpenRouter API key and any `vendor/model` ID
 live in **Admin → Platform**), or set `CONCLAVE_MODEL_PROVIDER=bedrock` (with AWS credentials) to use Claude on Bedrock.
+
+The services listen on this machine only and share secrets made on the first run (`.conclave/service-token`,
+`.conclave/crm-key`). In `dev` sign-in anyone who can open the page can be anyone, so share it only through something
+that checks people first. `make seed` puts the demo firm's people, divisions, connectors and policies back as they were;
+`make up` seeds only an empty stack, so what you change in the admin pages stays.
+
+`make obs-up` starts the Observatory on <http://127.0.0.1:8090>. It shows every room, so it answers only on this machine.
+To open it under another name, set `CONCLAVE_OBS_ALLOWED_HOSTS` and `CONCLAVE_OBS_TOKEN`; it then asks for the token.
+Set the token for `make up` too, or no traces arrive.
 
 ### Microsoft Entra ID & ACG Groups (`CONCLAVE_EDGE_AUTH=entra`)
 
@@ -161,6 +169,14 @@ equities `CANARY-EQ-2209`.
 
 ### End-to-end tests (`e2e/`)
 
+```sh
+make up-e2e && make e2e
+```
+
+They cancel running tasks and freeze outgoing actions for a moment, so they only run against a stack started for tests.
+`CONCLAVE_E2E_OK=1 make e2e` runs them against any other stack; use it only when nobody else is on it. `make test` runs
+this repository's own tests, which need no stack.
+
 Through the edge, as real people:
 
 - In Ana and Ben's room the agents use research and credit data and their shared client notes. Every canary, and
@@ -179,6 +195,7 @@ See the full step-by-step deployment, POC seeding, verification, and test-enviro
 Quick summary:
 
 ```sh
+cp terraform/backend.example.hcl terraform/backend.hcl       # where Terraform keeps its state
 make tf-plan && make tf-apply                                # VPC, EKS, Aurora x3, ECR, S3, KMS, EFS, Pod Identity
 # Build & push all 6 images to ECR (see AWS_DEPLOY.md Step 2)
 make agent-sandbox                                           # Agent Sandbox CRDs and controller
@@ -191,7 +208,8 @@ What Terraform builds (`terraform/`):
 
 - **Network.** Private subnets for nodes and pods; separate sandbox subnets with no route out of the VPC; VPC
   endpoints for STS, KMS, Secrets Manager, Bedrock, ECR, EKS, EFS, logs, X-Ray, SMTP and S3. The sandbox subnets
-  reach only ECR (this account's registries) and an S3 endpoint that serves nothing but ECR's image layers.
+  reach only ECR (this account's registries) and an S3 endpoint that serves nothing but ECR's image layers. Endpoints
+  refuse other accounts' credentials, and the VPC looks up only AWS, the image registries and `dns_allowed_domains`.
 - **EKS.** Private API endpoint by default (optional IP-restricted public CIDR for test environments), secrets
   encrypted with KMS, EC2 nodes with instance metadata closed to pods, VPC CNI NetworkPolicy + security groups for
   pods, and a Fargate profile for the `sandboxes` namespace.
@@ -206,4 +224,4 @@ What Terraform builds (`terraform/`):
 - **Identity.** One Pod Identity role per workload, each with only its own database user, bucket access, Bedrock
   models or signing key.
 
-CI runs `terraform fmt`, `init -backend=false`, `validate`, `ruff check`, and `helm lint`.
+CI runs `terraform fmt`, `init -backend=false`, `validate` and `test` (with AWS faked), `ruff check`, `pytest`, and `helm lint`.

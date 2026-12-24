@@ -24,7 +24,7 @@ This guide walks step by step through deploying Conclave to an AWS account (test
 
 ### 1. Local / Bastion CLI Tools
 - `aws` CLI v2 (authenticated to the target AWS account with permissions to create VPC, EKS, RDS, S3, KMS, EFS, IAM, ECR)
-- `terraform` (`>= 1.6`)
+- `terraform` (`>= 1.10`), or OpenTofu (`>= 1.10`, then add `TF=tofu` to every `make` command)
 - `kubectl`
 - `helm` (`>= 3.14`) with the `helm-diff` plugin (`helm plugin install https://github.com/databus23/helm-diff`)
 - `helmfile` (`>= 0.165`, including v1.x)
@@ -45,6 +45,29 @@ This guide walks step by step through deploying Conclave to an AWS account (test
 
 ---
 
+## Step 0: Give Terraform a place for its state
+
+The state is Terraform's record of everything it built. Without it, a running environment can no longer be changed or removed, so keep it in an S3 bucket with versions, not on one laptop:
+
+```bash
+export AWS_REGION=us-east-1
+STATE_BUCKET=<YOUR_STATE_BUCKET>
+# Outside us-east-1, add: --create-bucket-configuration LocationConstraint="$AWS_REGION"
+aws s3api create-bucket --bucket "$STATE_BUCKET" --region "$AWS_REGION"
+aws s3api put-bucket-versioning --bucket "$STATE_BUCKET" --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket "$STATE_BUCKET" --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+
+cd conclave-platform
+cp terraform/backend.example.hcl terraform/backend.hcl   # then fill in the bucket, key and region
+```
+
+If you already have a local `terraform.tfstate`, move it once with `terraform -chdir=terraform init -backend-config=backend.hcl -migrate-state`.
+
+For an environment you will throw away, you can skip this and use `make tf-plan LOCAL_STATE=1`, which keeps the state in a file in `terraform/`.
+
+---
+
 ## Step 1 — Provision AWS Infrastructure with Terraform
 
 Create `conclave-platform/terraform/terraform.tfvars`.
@@ -57,7 +80,7 @@ Create `conclave-platform/terraform/terraform.tfvars`.
 > - **Aurora deletion protection** (`rds_deletion_protection = true`) — blocks `terraform destroy` until disabled.
 > - **S3 Object Lock in `COMPLIANCE` mode for 7 years** (`audit_object_lock_mode = "COMPLIANCE"`) — once any audit object is written, **AWS will refuse to delete it for 7 years (even as the root user)**.
 >
-> For a **disposable test environment** you plan to tear down later, override those three variables as shown below.
+> For a **disposable test environment** you plan to tear down later, override those three variables and set `disposable = true` as shown below. `disposable` lets `terraform destroy` delete the files, images and databases too, without a final snapshot.
 
 **Example `conclave-platform/terraform/terraform.tfvars` (Test Environment):**
 
@@ -65,8 +88,9 @@ Create `conclave-platform/terraform/terraform.tfvars`.
 region = "us-east-1"
 env    = "test"
 
-# Your IAM role/user ARN granted EKS cluster-admin via EKS Access Entries
-# Find yours with: aws sts get-caller-identity --query Arn --output text
+# IAM roles given cluster-admin. Only these get into the cluster, so include the one you use yourself.
+# This must be the role's IAM ARN, not the "assumed-role" ARN that `aws sts get-caller-identity` prints. Find it with:
+#   aws iam get-role --role-name <YOUR_ADMIN_ROLE> --query Role.Arn --output text
 admin_role_arns = [
   "arn:aws:iam::<ACCOUNT_ID>:role/<YOUR_ADMIN_ROLE>",
 ]
@@ -75,7 +99,20 @@ admin_role_arns = [
 # Find your IP with: curl -s https://checkip.amazonaws.com
 eks_public_access_cidrs = ["<YOUR_PUBLIC_IP>/32"]
 
-# Disposable test-env settings so `terraform destroy` can clean up RDS and the audit S3 bucket:
+# Names the VPC may look up, besides AWS and the image registries. Every other lookup gets no answer, so sandbox code
+# can't send data out inside one. List what you use: identity provider, model provider, CRM, chat, mail and push
+# services, and every host in the sandbox chart's egress.allowed.
+dns_allowed_domains = [
+  "login.example.com",                                  # your identity provider
+  # "openrouter.ai",                                    # model.provider: openrouter
+  # "login.microsoftonline.com", "graph.microsoft.com", # authMode: entra
+  # "slack.com", "*.slack.com",                         # Slack
+  # "login.microsoftonline.com", "*.botframework.com", "smba.trafficmanager.net", # Teams
+  # "fcm.googleapis.com", "*.push.services.mozilla.com", "*.push.apple.com", "*.notify.windows.com", # browser push
+]
+
+# Disposable test-env settings so `terraform destroy` can remove everything, audit bucket included:
+disposable              = true
 rds_deletion_protection = false
 audit_object_lock_mode  = "GOVERNANCE"
 audit_object_lock_years = 1
@@ -84,7 +121,7 @@ audit_object_lock_years = 1
 email_identity_arn = ""
 ```
 
-> **Note:** For production, omit `eks_public_access_cidrs`, `rds_deletion_protection`, `audit_object_lock_mode`, and `audit_object_lock_years` so Terraform keeps private-only EKS API, Aurora deletion protection, and 7-year `COMPLIANCE` WORM audit retention.
+> **Note:** For production, omit `disposable`, `eks_public_access_cidrs`, `rds_deletion_protection`, `audit_object_lock_mode`, and `audit_object_lock_years` so Terraform keeps private-only EKS API, Aurora deletion protection, and 7-year `COMPLIANCE` WORM audit retention.
 
 Run Terraform:
 
@@ -110,7 +147,7 @@ cd /path/to/parent-dir-containing-all-6-repos
 
 export AWS_REGION=us-east-1
 export ECR=$(terraform -chdir=conclave-platform/terraform output -raw ecr_registry)
-export TAG=test-v1   # pin to a commit SHA or release tag in production
+export TAG=$(date +%Y%m%d-%H%M)   # new for every build: a tag can't be pushed twice, so it always means the same code
 
 aws ecr get-login-password --region "$AWS_REGION" | \
   docker login --username AWS --password-stdin "$ECR"
@@ -149,7 +186,7 @@ make agent-sandbox
 
 ### 4a. Bootstrap RDS databases, IAM roles, and admin Secrets
 
-Run [`scripts/bootstrap-rds-secrets.sh`](scripts/bootstrap-rds-secrets.sh). This reads the Aurora master credentials from AWS Secrets Manager, creates the required namespaces (`core`, `data`, `sandbox`, `agents`, `temporal`, `edge`, `observability`) and K8s Secrets (`conclave-app-admin`, `conclave-sandbox-db-admin`, `conclave-stores-admin`, `temporal-db`), and runs an ephemeral in-cluster `postgres:16-alpine` pod to create the `conclave_agents` database + `rds_iam` role and the `temporal` + `temporal_visibility` databases:
+Run [`scripts/bootstrap-rds-secrets.sh`](scripts/bootstrap-rds-secrets.sh). This reads the Aurora master credentials from AWS Secrets Manager, copies them into Kubernetes, creates the required namespaces (`core`, `data`, `sandbox`, `agents`, `temporal`, `edge`, `observability`) and K8s Secrets (`conclave-app-admin`, `conclave-sandbox-db-admin`, `conclave-stores-admin`, `temporal-db`), and runs a short-lived `postgres:16-alpine` pod in the cluster that creates the `conclave_agents` database + `rds_iam` role, and the `temporal` + `temporal_visibility` databases with their own `temporal` login:
 
 ```bash
 cd conclave-platform
@@ -219,7 +256,7 @@ harnessEfsId: <harness_efs_id>
 executorSecurityGroup: <executor_security_group>
 egressProxySecurityGroup: <egress_proxy_security_group>
 sandboxSubnetCidrs: ["10.0.128.0/19", "10.0.160.0/19"]
-imageTag: test-v1
+imageTag: "<TAG>"          # what you pushed in Step 2; images pushed by CI carry their own commit SHA: see imageTags in env.example.yaml
 
 # Test / POC toggles:
 seedEnabled: true          # runs opt-in POC seed Jobs (demo firm + 15 SQL records + 6 MD + 6 multi-page PDFs)
@@ -245,7 +282,7 @@ oidc:
   userInfoEndpoint: https://<YOUR_IDP_USERINFO_ENDPOINT>
   clientSecretName: conclave-edge-oidc
   principalClaim: preferred_username
-  emailDomain: ""
+  emailDomain: <YOUR_EMAIL_DOMAIN>   # required: only name@<this domain> may sign in as "name"
   albArn: ""
   allowAnyAlbBootstrap: true   # temporary for first deploy only; pin albArn and set false in Step 7
   albSubnetCidr: 10.0.0.0/16
@@ -262,7 +299,7 @@ cd conclave-platform
 make cluster
 ```
 
-This runs [`cluster/helmfile.yaml.gotmpl`](cluster/helmfile.yaml.gotmpl) in dependency order:
+It first copies the current database passwords from Secrets Manager into the cluster (`make secrets`), then runs [`cluster/helmfile.yaml.gotmpl`](cluster/helmfile.yaml.gotmpl) in dependency order:
 1. `aws-load-balancer-controller` (`kube-system`)
 2. `efs-storage-class` (`kube-system`)
 3. `otel-collector` (`observability`)
@@ -310,8 +347,9 @@ kubectl get pods -A | grep -E 'NAMESPACE|core|data|sandbox|agents|edge|temporal|
 # 2. Confirm DB migration & POC seed Jobs completed cleanly
 kubectl -n core get jobs
 kubectl -n data get jobs
-kubectl -n data logs job/conclave-data-seed-1
+kubectl -n data logs -l app.kubernetes.io/name=conclave-data-seed
 # Expected output: {"store1_records": 15, "documents": 12}
+# A seed Job that succeeded may already be gone; `helm -n data status conclave-data` then says "deployed".
 
 # 3. Check health endpoint through the ALB (from inside the VPC / VPN / bastion)
 curl -fsS "https://conclave-test.example.com/healthz"
@@ -326,8 +364,11 @@ Because [`conclave-edge` Ingress](../conclave-edge/deploy/helm/conclave-edge/tem
 
 ## Ongoing Operations
 
-- **RDS master password rotation (~7 days):** Aurora Secrets Manager rotates `conclave_admin` passwords automatically. Re-run `./scripts/bootstrap-rds-secrets.sh` and restart Temporal (`kubectl -n temporal rollout restart deployment`) when rotated, or install External Secrets Operator to sync Secrets Manager automatically.
-- **Rolling out code updates:** Push new SHA-tagged images to ECR (Step 2), update `imageTag` in `cluster/values/env.yaml`, and run `make cluster`.
+- **RDS master password rotation (~7 days):** nothing to do. No running service uses the master login, and `make cluster` fetches the current passwords for the migration jobs first.
+- **Rolling out code updates:** Push new images under a new tag (Step 2), update `imageTag` in `cluster/values/env.yaml`, and run `make cluster`.
+- **Logs:** Container logs are in CloudWatch under `/aws/containerinsights/<cluster_name>/application` for `log_retention_days` (90). The sandbox's outbound attempts are the entries of the `conclave-egress-proxy` pods.
+- **A lookup that gets no answer:** if a service can't find a host it should reach, add the name to `dns_allowed_domains` and run `make tf-plan` and `make tf-apply`.
+- **Getting a file back:** a replaced or deleted room file stays in the artifact bucket as an old version for `artifact_history_days` (30), so it is there when you restore a database to an earlier time. The bucket policy lets only the Conclave roles read and delete versions; change it for the length of the repair. The agents' EFS storage is in AWS Backup.
 - **Running smoke checks against the live edge:** Once authenticated, verify:
   1. Shared room (`Ana + Ben`) answers Northwind queries and surfaces **Click-to-Verify** chips (including `Page N` on `pdf-northwind-ic-memo`) with zero Falcon/Wealth/Equities canary leakage.
   2. Analyst sandbox execution runs inside a Fargate pod in namespace `sandboxes` and generates `.xlsx`/`.pdf` deliverables downloadable via `/api/artifacts/{id}`.
@@ -337,7 +378,7 @@ Because [`conclave-edge` Ingress](../conclave-edge/deploy/helm/conclave-edge/tem
 
 ## Tearing Down a Disposable Test Environment
 
-Only valid if you configured `rds_deletion_protection = false` and `audit_object_lock_mode = "GOVERNANCE"` in Step 1:
+Only valid with `disposable = true`, `rds_deletion_protection = false` and `audit_object_lock_mode = "GOVERNANCE"` from Step 1. If you set them only now, run `make tf-plan` and `make tf-apply` first: `destroy` goes by the settings last applied.
 
 ```bash
 cd conclave-platform
@@ -346,21 +387,16 @@ cd conclave-platform
 helmfile -f cluster/helmfile.yaml.gotmpl destroy
 kubectl delete -f https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.11/sandbox-with-extensions.yaml --ignore-not-found
 
-# 2. Empty the S3 buckets (bypassing GOVERNANCE retention on the audit bucket)
-ART_BUCKET=$(terraform -chdir=terraform output -raw artifact_bucket)
-AUD_BUCKET=$(terraform -chdir=terraform output -raw audit_bucket)
-aws s3 rm "s3://${ART_BUCKET}" --recursive
-# For versioned GOVERNANCE-locked objects in the audit bucket, delete object versions with --bypass-governance-retention
-python3 - "$AUD_BUCKET" "$AWS_REGION" <<'PY'
-import sys, boto3
-bucket, region = sys.argv[1], sys.argv[2]
-s3 = boto3.client("s3", region_name=region)
-for page in s3.get_paginator("list_object_versions").paginate(Bucket=bucket):
-    objs = [{"Key": o["Key"], "VersionId": o["VersionId"]} for o in page.get("Versions", []) + page.get("DeleteMarkers", [])]
-    for i in range(0, len(objs), 1000):
-        s3.delete_objects(Bucket=bucket, Delete={"Objects": objs[i:i+1000]}, BypassGovernanceRetention=True)
-PY
-
-# 3. Destroy AWS infrastructure
+# 2. Destroy AWS infrastructure. This also empties both S3 buckets and the image repositories; a bucket with many
+#    files takes a while.
 terraform -chdir=terraform destroy
 ```
+
+## Moving an older environment to this version
+
+Do these in order, before the next `make cluster`:
+
+1. Fill in `terraform/backend.hcl` and move the state (Step 0), and set `admin_role_arns` and `dns_allowed_domains` in `terraform.tfvars`. If the role in `admin_role_arns` already has an access entry in the cluster, import it: `terraform -chdir=terraform import 'aws_eks_access_entry.admins["<ROLE_ARN>"]' <cluster_name>:<ROLE_ARN>`.
+2. `make tf-plan` and `make tf-apply`. Read the plan for names your services use that are missing from `dns_allowed_domains`: they stop resolving when it is applied.
+3. `./scripts/bootstrap-rds-secrets.sh`, then `make cluster` right after it. The first gives Temporal its own login; the second makes it use it.
+4. If the RDS console says `pending-reboot` for a database, restart it now, not earlier: from then on it refuses connections without TLS, and the old Temporal setup had none.

@@ -5,7 +5,7 @@ services:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"] # no password, so never beyond this machine
     volumes: ["pg:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
@@ -14,6 +14,6 @@ services:
     image: jaegertracing/all-in-one:1.62.0
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
-    ports: ["16686:16686", "4318:4318"]
+    ports: ["127.0.0.1:16686:16686", "127.0.0.1:4318:4318"]
 volumes:
   pg: {}

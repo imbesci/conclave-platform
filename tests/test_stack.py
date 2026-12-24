@@ -1,0 +1,73 @@
+"""local/stack.py: what it starts, who can reach it, and when it seeds."""
+
+from __future__ import annotations
+
+import importlib.util
+import stat
+from pathlib import Path
+
+import pytest
+
+PLATFORM = Path(__file__).resolve().parents[1]
+
+
+def load(path: Path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def stack(tmp_path, monkeypatch):
+    for name in ["CONCLAVE_SERVICE_TOKEN", "CRM_API_KEY", "CONCLAVE_OBS_TOKEN", "CONCLAVE_EDGE_AUTH"]:
+        monkeypatch.delenv(name, raising=False)
+    module = load(PLATFORM / "local" / "stack.py")
+    monkeypatch.setattr(module, "STATE", tmp_path)
+    monkeypatch.setattr(module, "PIDS", tmp_path / "pids.json")
+    monkeypatch.setattr(module, "SEEDING", tmp_path / "seeding")
+    monkeypatch.setattr(module, "E2E_OK", tmp_path / "e2e-ok")
+    monkeypatch.setattr(module, "healthy", lambda check: False)
+    return module
+
+
+def test_services_share_secrets_made_on_this_machine(stack, tmp_path):
+    first = stack.env()
+    assert len(first["CONCLAVE_SERVICE_TOKEN"]) > 30 and len(first["CRM_API_KEY"]) > 30
+    assert first["CONCLAVE_SERVICE_TOKEN"] != first["CRM_API_KEY"]
+    assert stack.env()["CONCLAVE_SERVICE_TOKEN"] == first["CONCLAVE_SERVICE_TOKEN"]
+    assert stat.S_IMODE((tmp_path / "service-token").stat().st_mode) == 0o600
+
+
+def test_services_listen_on_this_machine_only(stack):
+    assert stack.env()["HOST"] == "127.0.0.1"
+    compose = (PLATFORM / "docker-compose.yml").read_text()
+    ports = [line for line in compose.splitlines() if "ports:" in line]
+    assert ports and all(line.count(":") - 1 == 2 * line.count("127.0.0.1:") for line in ports)
+
+
+def test_only_an_empty_or_half_seeded_stack_is_seeded(stack, monkeypatch):
+    people = {"found": ""}
+    monkeypatch.setattr(stack, "psql", lambda db, sql: people["found"])
+    assert stack.needs_seed()
+    people["found"] = "1"
+    assert not stack.needs_seed(), "a restart must not undo what admins changed"
+
+    def interrupted(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(stack, "run", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        stack.seed()
+    assert stack.needs_seed(), "a seed that stopped half way runs again"
+
+
+def test_e2e_runs_only_against_a_stack_started_for_tests(stack, tmp_path, monkeypatch):
+    e2e = load(PLATFORM / "e2e" / "conftest.py")
+    monkeypatch.delenv("CONCLAVE_E2E_OK", raising=False)
+    assert not e2e.allowed(stack.EDGE_URL, tmp_path)
+    stack.E2E_OK.write_text(stack.EDGE_URL)
+    assert e2e.allowed(stack.EDGE_URL, tmp_path)
+    assert not e2e.allowed("https://conclave.example.com", tmp_path)
+    stack.down()
+    assert not e2e.allowed(stack.EDGE_URL, tmp_path)
