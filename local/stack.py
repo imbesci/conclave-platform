@@ -64,6 +64,24 @@ BASE_ENV = {
             "CONCLAVE_SPECIALIST_MODEL_ID",
             "OPENROUTER_API_KEY",
             "OPENROUTER_BASE_URL",
+            "CONCLAVE_PUBLIC_URL",
+            "CONCLAVE_VAPID_PRIVATE_KEY",
+            "CONCLAVE_VAPID_SUBJECT",
+            "CONCLAVE_PUSH_HOSTS",
+            "CONCLAVE_EMAIL_FROM",
+            "CONCLAVE_EMAIL_DOMAIN",
+            "CONCLAVE_NOTIFY_EMAIL",
+            "CONCLAVE_SMTP_HOST",
+            "CONCLAVE_SMTP_PORT",
+            "CONCLAVE_SMTP_USER",
+            "CONCLAVE_SMTP_PASSWORD",
+            "CONCLAVE_SMTP_TLS",
+            "CONCLAVE_SLACK_BOT_TOKEN",
+            "CONCLAVE_SLACK_SIGNING_SECRET",
+            "CONCLAVE_TEAMS_APP_ID",
+            "CONCLAVE_TEAMS_APP_PASSWORD",
+            "CONCLAVE_TEAMS_TENANT_ID",
+            "CONCLAVE_TEAMS_BOT_NAME",
         )
         if os.environ.get(k)
     },
@@ -88,9 +106,14 @@ SERVICES: list[tuple[str, str, list[str], dict[str, str], str]] = [
     ("agents-worker", "conclave-agents", ["node", "services/worker/src/main.ts"], {"CONCLAVE_WORKER_HEALTH_PORT": "8402"}, "http://localhost:8402/readyz"),
     ("agents-api", "conclave-agents", ["node", "services/api/src/main.ts"], {"PORT": "8401"}, "http://localhost:8401/healthz"),
     ("edge", "conclave-edge", ["uv", "run", "--no-sync", "edge-api"], {"PORT": "8080"}, "http://localhost:8080/healthz"),
+    ("chat-adapter", "conclave-edge", ["uv", "run", "--no-sync", "chat-adapter"], {"PORT": "8085"}, "http://localhost:8085/healthz"),
 ]
+_CHAT_ENABLED = bool(
+    (os.environ.get("CONCLAVE_SLACK_BOT_TOKEN") and os.environ.get("CONCLAVE_SLACK_SIGNING_SECRET"))
+    or (os.environ.get("CONCLAVE_TEAMS_APP_ID") and os.environ.get("CONCLAVE_TEAMS_APP_PASSWORD"))
+)
 STAGES = [["temporal", "session", "policy", "broker"], ["crm-mock", "store1", "docs", "crm", "actions", "relay", "sandbox"],
-          ["agents-worker", "agents-api", "edge"]]
+          ["agents-worker", "agents-api", "edge", *(["chat-adapter"] if _CHAT_ENABLED else [])]]
 
 
 def env(extra: dict[str, str] | None = None) -> dict[str, str]:
