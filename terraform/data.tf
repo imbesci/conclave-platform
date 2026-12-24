@@ -141,14 +141,24 @@ resource "aws_s3_bucket_policy" "artifacts" {
 
 resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
   bucket = aws_s3_bucket.artifacts.id
-  # Only regular artifacts under artifacts/ expire on a fixed schedule; live sandbox-snapshots/ blobs
-  # are retained for as long as a live manifest references them, and deleted explicitly by sandbox-mcp
-  # when unreferenced (GC) or when a session closes/expires.
+  # Room files, data rooms, calculators and answers point to objects under artifacts/ for as long as they exist, and
+  # the database doesn't know when S3 removes one. So nothing there expires by age unless artifact_expiry_days asks for
+  # it. Live sandbox-snapshots/ blobs are retained for as long as a live manifest references them, and deleted
+  # explicitly by sandbox-mcp when unreferenced (GC) or when a session closes/expires.
+  dynamic "rule" {
+    for_each = var.artifact_expiry_days > 0 ? [var.artifact_expiry_days] : []
+    content {
+      id     = "expire"
+      status = "Enabled"
+      filter { prefix = "artifacts/" }
+      expiration { days = rule.value }
+    }
+  }
   rule {
-    id     = "expire"
+    id     = "abort-artifact-multipart"
     status = "Enabled"
     filter { prefix = "artifacts/" }
-    expiration { days = 180 }
+    abort_incomplete_multipart_upload { days_after_initiation = 1 }
   }
   rule {
     id     = "abort-sandbox-multipart"

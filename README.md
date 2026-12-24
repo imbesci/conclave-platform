@@ -83,7 +83,7 @@ flowchart TB
     direction LR
     Aurora["3x Aurora PG 16.6 (app, stores, temporal)"]
     KMS["AWS KMS (Broker ES256, Data Envelope, EKS)"]
-    S3["S3 Artifacts (180d) + 7-yr WORM Audit"]
+    S3["S3 Artifacts + 7-yr WORM Audit"]
     BedrockEFS["Amazon Bedrock (Claude + Titan v2) & EFS"]
     OTel["OTel Collector -> AWS X-Ray (Redacted)"]
   end
@@ -199,7 +199,7 @@ What Terraform builds (`terraform/`):
   only kubelet from the control plane. Fargate doesn't enforce NetworkPolicy, so this is the wall.
 - **Data.** Three Aurora PostgreSQL 16.6 Serverless v2 clusters (`app` Multi-AZ for core, agents and sandbox state;
   `stores` for the data stores + pgvector; `temporal` for Temporal workflow persistence), IAM authentication for
-  every service user; an artifact bucket (KMS, private, 180-day expiry); an audit bucket with seven-year Object Lock
+  every service user; an artifact bucket (KMS, private; files stay until `artifact_expiry_days` says otherwise); an audit bucket with seven-year Object Lock
   in compliance mode (configurable to `GOVERNANCE` for disposable test environments); EFS for Pi Durable task storage.
 - **Keys.** The broker's ES256 signing key lives in KMS (`ECC_NIST_P256`, sign only); only core's role may use it.
   Temporal workflow payloads are envelope-encrypted with the KMS data key.

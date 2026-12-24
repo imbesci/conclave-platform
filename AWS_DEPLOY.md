@@ -10,7 +10,7 @@ This guide walks step by step through deploying Conclave to an AWS account (test
 |---|---|---|
 | **Network** | Private VPC (`10.0.0.0/16`), 2 private app subnets, 2 isolated routeless Fargate sandbox subnets, NAT Gateway, VPC endpoints (ECR, S3, STS, KMS, Secrets Manager, Bedrock, EKS, EFS, X-Ray, SMTP) | — |
 | **Compute** | EKS 1.34 (EC2 `m7i.xlarge` node group with IMDSv2 hop-limit 1 + VPC CNI NetworkPolicy + Security Groups for Pods) & Fargate profile for microVM sandboxes | `kube-system`, `sandboxes` |
-| **Databases & Storage** | 3 Aurora PostgreSQL 16.6 Serverless v2 clusters (`app` Multi-AZ, `stores` with `pgvector`, `temporal`), KMS-encrypted S3 artifacts bucket (180d lifecycle), S3 WORM audit bucket (Object Lock), encrypted EFS for Pi Durable harness storage | — |
+| **Databases & Storage** | 3 Aurora PostgreSQL 16.6 Serverless v2 clusters (`app` Multi-AZ, `stores` with `pgvector`, `temporal`), KMS-encrypted S3 artifacts bucket (no expiry by age unless `artifact_expiry_days` is set), S3 WORM audit bucket (Object Lock), encrypted EFS for Pi Durable harness storage | — |
 | **Keys & Identity** | KMS `ECC_NIST_P256` broker signing key + KMS data key, EKS Pod Identity role per workload (least-privilege IAM + RDS IAM auth) | — |
 | **Control Plane** | `conclave-session`, `conclave-policy`, `conclave-broker` + pre-upgrade migration Job + opt-in POC seed Job | `core` |
 | **Data Plane** | `store1-mcp`, `docs-mcp`, `crm-mcp`, `actions-mcp`, `actions-relay`, optional `crm-mock` + opt-in POC seed Job | `data` |

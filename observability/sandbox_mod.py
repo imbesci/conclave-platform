@@ -120,7 +120,7 @@ def get_session_detail(session_id: str) -> dict[str, Any] | None:
     )
     events = query_all(
         "conclave_sandbox",
-        "SELECT * FROM sandbox_event WHERE session_id = %s ORDER BY at ASC LIMIT 200",
+        "SELECT * FROM (SELECT * FROM sandbox_event WHERE session_id = %s ORDER BY at DESC LIMIT 200) e ORDER BY at ASC",
         (session_id,),
     )
     blob_stats = (
@@ -263,6 +263,8 @@ def read_sandbox_file(sandbox_id: str, rel_path: str, max_bytes: int = 120_000) 
     if root is None:
         raise FileNotFoundError(rel_path)
     target: Path = safe_resolve_under(root, rel_path)
+    if root.name != "work" and target.relative_to(root.resolve()).parts[:1] == ("ctl",):
+        raise FileNotFoundError(rel_path)  # older sandboxes keep their work next to the supervisor's own folder
     if not target.is_file() or target.is_symlink():
         raise FileNotFoundError(rel_path)
     st = target.stat()

@@ -69,3 +69,9 @@ variable "audit_object_lock_years" {
   type        = number
   default     = 7
 }
+
+variable "artifact_expiry_days" {
+  description = "Delete every file under artifacts/ this many days after it was written, also when a room still uses it; 0 keeps files. Set it only when a retention rule demands it"
+  type        = number
+  default     = 0
+}
