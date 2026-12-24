@@ -8,13 +8,13 @@ locals {
   workloads = {
     core = {
       namespace = "core", service_account = "conclave-core"
-      statements = [
+      statements = concat([
         { Effect = "Allow", Action = ["rds-db:connect"], Resource = ["${local.db_user_arn.app}/conclave_core"] },
         { Effect = "Allow", Action = ["kms:Sign", "kms:GetPublicKey"], Resource = [aws_kms_key.broker.arn] },
         { Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject"], Resource = ["${local.audit}/*"] },
         { Effect = "Allow", Action = ["s3:ListBucket"], Resource = [local.audit] },
         { Effect = "Allow", Action = ["kms:GenerateDataKey", "kms:Decrypt"], Resource = [aws_kms_key.data.arn] },
-      ]
+      ], var.email_identity_arn == "" ? [] : [{ Effect = "Allow", Action = ["ses:SendEmail", "ses:SendRawEmail"], Resource = [var.email_identity_arn] }])
     }
     data = {
       namespace = "data", service_account = "conclave-data"
