@@ -17,7 +17,8 @@ releases:
   - name: aws-load-balancer-controller
     namespace: kube-system
     chart: eks/aws-load-balancer-controller
-    version: 1.13.0
+    version: 1.13.0 # with a new version, also update terraform/policies/lb-controller-*.json
+    wait: true # it answers for every new edge pod
     values:
       - clusterName: {{ .Values.clusterName }}
         vpcId: {{ .Values.vpcId }}
@@ -32,6 +33,7 @@ releases:
     namespace: observability
     createNamespace: true
     chart: open-telemetry/opentelemetry-collector
+    version: 0.185.0
     values: [values/otel-collector.yaml]
 
   - name: temporal
@@ -49,7 +51,7 @@ releases:
     createNamespace: true
     chart: ../../conclave-core/deploy/helm/conclave-core
     values:
-      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-core", tag: {{ .Values.imageTag }} }
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-core", tag: {{ .Values | get "imageTags.core" .Values.imageTag | quote }} }
         database: { host: {{ .Values.appDbEndpoint }}, adminSecret: conclave-app-admin }
         broker: { kmsKeyId: {{ .Values.brokerKmsKeyId }} }
         audit: { base: s3://{{ .Values.auditBucket }}/worm }
@@ -61,7 +63,7 @@ releases:
         {{ if hasKey .Values "notifications" }}notifications: {{ toYaml .Values.notifications | nindent 10 }}{{ end }}
         seed:
           enabled: {{ if hasKey .Values "seedEnabled" }}{{ .Values.seedEnabled }}{{ else }}false{{ end }}
-          image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values.imageTag }} }
+          image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values | get "imageTags.data" .Values.imageTag | quote }} }
 
   - name: conclave-data
     namespace: data
@@ -69,7 +71,7 @@ releases:
     chart: ../../conclave-data/deploy/helm/conclave-data
     needs: [core/conclave-core]
     values:
-      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values.imageTag }} }
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values | get "imageTags.data" .Values.imageTag | quote }} }
         aws: { region: {{ .Values.region | default "us-east-1" }} }
         stores: { host: {{ .Values.storesDbEndpoint }} }
         artifacts: { base: s3://{{ .Values.artifactBucket }}/artifacts }
@@ -89,9 +91,9 @@ releases:
     chart: ../../conclave-sandbox/deploy/helm/conclave-sandbox
     needs: [core/conclave-core]
     values:
-      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-sandbox-mcp", tag: {{ .Values.imageTag }} }
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-sandbox-mcp", tag: {{ .Values | get "imageTags.sandbox" .Values.imageTag | quote }} }
         aws: { region: {{ .Values.region | default "us-east-1" }} }
-        executor: { image: "{{ .Values.ecrRegistry }}/conclave-executor:{{ .Values.imageTag }}" }
+        executor: { image: "{{ .Values.ecrRegistry }}/conclave-executor:{{ .Values | get "imageTags.sandbox" .Values.imageTag }}" }
         stateDb: { host: {{ .Values.appDbEndpoint }} }
         artifacts: { base: s3://{{ .Values.artifactBucket }}/artifacts }
         snapshots: { base: s3://{{ .Values.artifactBucket }}/sandbox-snapshots }
@@ -104,19 +106,22 @@ releases:
     chart: ../../conclave-agents/deploy/helm/conclave-agents
     needs: [core/conclave-core, data/conclave-data, sandbox/conclave-sandbox, temporal/temporal]
     values:
-      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-agents", tag: {{ .Values.imageTag }} }
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-agents", tag: {{ .Values | get "imageTags.agents" .Values.imageTag | quote }} }
         aws: { region: {{ .Values.region | default "us-east-1" }} }
         db: { url: postgresql://conclave_agents@{{ .Values.appDbEndpoint }}:5432/conclave_agents }
         temporal: { kmsKeyId: {{ .Values.dataKmsKeyId }} }
         {{ if hasKey .Values "model" }}model: {{ toYaml .Values.model | nindent 10 }}{{ end }}
 
+  {{- if and (eq (.Values | get "authMode" "alb") "alb") (not (.Values | get "oidc.emailDomain" "")) (has (.Values | get "oidc.principalClaim" "preferred_username") (list "preferred_username" "email" "upn")) }}
+  {{- fail "Set oidc.emailDomain in env.yaml. Without it, anyone your identity provider lets in with the same name at another domain signs in as your colleague." }}
+  {{- end }}
   - name: conclave-edge
     namespace: edge
     createNamespace: true
     chart: ../../conclave-edge/deploy/helm/conclave-edge
-    needs: [core/conclave-core, agents/conclave-agents]
+    needs: [core/conclave-core, agents/conclave-agents, kube-system/aws-load-balancer-controller]
     values:
-      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-edge", tag: {{ .Values.imageTag }} }
+      - image: { repository: "{{ .Values.ecrRegistry }}/conclave-edge", tag: {{ .Values | get "imageTags.edge" .Values.imageTag | quote }} }
         aws: { region: {{ .Values.region | default "us-east-1" }} }
         artifacts: { base: s3://{{ .Values.artifactBucket }}/artifacts }
         host: {{ .Values.host }}

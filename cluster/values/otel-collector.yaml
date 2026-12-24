@@ -1,10 +1,13 @@
 # One collector for every Conclave service. Traces carry ids and metadata only; the redaction processor drops any
 # attribute that could hold content (prompts, completions, tool arguments or results) as a second line of defence.
 mode: deployment
+fullnameOverride: otel-collector # every chart sends to http://otel-collector.observability:4318
 serviceAccount:
   create: true
   name: otel-collector
-image: { repository: otel/opentelemetry-collector-contrib }
+image: # version 0.167.0
+  repository: otel/opentelemetry-collector-contrib
+  digest: sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
 config:
   receivers:
     otlp:

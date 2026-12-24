@@ -1,8 +1,16 @@
 # Temporal on its dedicated Aurora cluster (`temporal` in terraform/data.tf; databases temporal and temporal_visibility).
-# Run `./scripts/bootstrap-rds-secrets.sh` before `make cluster` to create the databases and `temporal-db` Secret.
+# Run `./scripts/bootstrap-rds-secrets.sh` before `make cluster`: it makes the databases, Temporal's own login and the
+# `temporal-db` Secret. The master login won't do: its password changes every 7 days. `make cluster` keeps the `rds-ca`
+# ConfigMap (the certificates the database is checked against) up to date.
 # Schema for temporal/temporal Helm chart v1.10.0.
 server:
   replicaCount: 2
+  # Without a reservation these pods go first when a node runs short, and every agent run stops with them.
+  resources: { requests: { cpu: 200m, memory: 512Mi }, limits: { memory: 1Gi } }
+  history:
+    resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { memory: 2Gi } }
+  additionalVolumes: [{ name: rds-ca, configMap: { name: rds-ca } }]
+  additionalVolumeMounts: [{ name: rds-ca, mountPath: /etc/rds-ca, readOnly: true }]
   config:
     persistence:
       defaultStore: default
@@ -13,24 +21,31 @@ server:
             pluginName: postgres12
             driverName: postgres12
             databaseName: temporal
-            user: conclave_admin
+            user: temporal
             existingSecret: temporal-db
             secretKey: password
             createDatabase: false
             manageSchema: true
+            tls: { enabled: true, enableHostVerification: true, caFile: /etc/rds-ca/ca.pem }
         visibility:
           sql:
             pluginName: postgres12
             driverName: postgres12
             databaseName: temporal_visibility
-            user: conclave_admin
+            user: temporal
             existingSecret: temporal-db
             secretKey: password
             createDatabase: false
             manageSchema: true
+            tls: { enabled: true, enableHostVerification: true, caFile: /etc/rds-ca/ca.pem }
     namespaces:
       create: true
       namespace:
         - name: default
+admintools: # also the image of the schema job
+  resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 256Mi } }
+  additionalVolumes: [{ name: rds-ca, configMap: { name: rds-ca } }]
+  additionalVolumeMounts: [{ name: rds-ca, mountPath: /etc/rds-ca, readOnly: true }]
 web:
   enabled: true
+  resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 256Mi } }
