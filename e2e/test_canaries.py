@@ -7,7 +7,7 @@ Covers the POC acceptance criteria across all 14 processes:
 - Sharing a personal-workspace answer containing restricted data to A+B is blocked with a neutral error, and Ask in room works.
 - Email approval enforces flow checks, exposes full untruncated body for inspection, allows only requester to approve, and sends once.
 - Division spaces enforce declared admission + barrier hiding in the directory and never surface per-user CRM notes.
-- Lead delegates computation to the analyst in a sandbox (only analyst uses sandbox tools).
+- Lead executes sandbox calculations directly in the conversation's persistent Python session.
 - Scanning service logs, mailbox, and encrypted Temporal history finds zero credential tokens or leaked canaries.
 """
 
@@ -233,14 +233,14 @@ def test_division_space_scope_threads_and_inbox(stack_is_up):
     assert "approvals" in inbox and "finished" in inbox and "mentions" in inbox
 
 
-def test_lead_delegates_sandbox_calculation_to_analyst(stack_is_up):
+def test_lead_runs_sandbox_calculation_directly(stack_is_up):
     space = personal("ana")
     task = ask("ana", space, "Compute the total Northwind exposure")
     msg = wait_for("ana", space, task)
     assert "ready" in msg["body"]["text"]
     details = client("ana").get(f"/api/runs/{task}/details").json()
     roles = {c["agent_role"] for c in details["children"]}
-    assert "lead" in roles and "analyst" in roles, "lead delegates sandbox computation to analyst"
+    assert roles == {"lead"}, f"lead runs sandbox computation directly without analyst child: {roles}"
     assert details["task"]["status"] == "done"
 
 
