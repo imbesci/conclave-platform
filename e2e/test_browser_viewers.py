@@ -806,7 +806,7 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
             before_ids = {s["space_id"] for s in ana.get("/api/spaces").json() if s["kind"] == "personal"}
             cdp.eval("document.querySelector('button[aria-label=\"New personal session\"]')?.click()")
 
-            # Confirm a new ps_* session was created and immediately rendered with Idle section (no blank Loading flash).
+            # Confirm a new ps_* session was created and immediately listed under Chats (no blank Loading flash).
             for _ in range(30):
                 after = [s for s in ana.get("/api/spaces").json() if s["kind"] == "personal" and s["space_id"] not in before_ids]
                 if after:
@@ -818,10 +818,10 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
             nav_text = ""
             for _ in range(25):
                 nav_text = cdp.eval("document.querySelector('nav.nav')?.innerText || ''")
-                if "IDLE" in nav_text.upper() and "New session" in nav_text:
+                if "Chats" in nav_text and "New session" in nav_text:
                     break
                 time.sleep(0.15)
-            assert "IDLE" in nav_text.upper(), f"Expected Idle sub-section in sidebar: {nav_text}"
+            assert "Chats" in nav_text and "New session" in nav_text, f"Expected the new session under Chats: {nav_text}"
             title = ""
             for _ in range(25):
                 title = cdp.eval("document.querySelector('header.head h1')?.innerText || ''")
@@ -892,11 +892,13 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
                 time.sleep(0.15)
             assert restored_ok, "H8: Restore did not unarchive session"
 
-            # Smooth SWR navigation across Inbox -> Skills -> back to personal session (no jarring "Loading…" text!).
+            # Smooth SWR navigation across Inbox -> Automations -> back to personal session (no jarring "Loading…" text!).
             cdp.eval("([...document.querySelectorAll('nav.nav button')].find(b => b.textContent.trim().startsWith('Inbox')))?.click()")
             time.sleep(0.35)
             assert "Loading inbox" not in (cdp.eval("document.body.innerText || ''"))
-            cdp.eval("([...document.querySelectorAll('nav.nav button')].find(b => b.textContent.includes('Skills')))?.click()")
+            cdp.eval("([...document.querySelectorAll('nav.nav button')].find(b => b.textContent.includes('Automations')))?.click()")
+            time.sleep(0.35)
+            cdp.eval("([...document.querySelectorAll('.page-tab')].find(b => b.textContent.includes('Skills')))?.click()")
             time.sleep(0.35)
             assert "Loading skills" not in (cdp.eval("document.body.innerText || ''"))
 
@@ -905,7 +907,7 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
             admin_ready = False
             for _ in range(40):
                 if cdp.eval(
-                    "Boolean(document.querySelector('.me')?.innerText.includes('Frank') && [...document.querySelectorAll('nav.nav button')].find(b => b.textContent.includes('Admin config')))"
+                    "Boolean(document.querySelector('.me')?.textContent.includes('Frank') && [...document.querySelectorAll('nav.nav button')].find(b => b.textContent.includes('Admin config')))"
                 ):
                     admin_ready = True
                     break
