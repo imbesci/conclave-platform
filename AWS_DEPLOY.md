@@ -359,6 +359,7 @@ curl -fsS "https://conclave-test.example.com/healthz"
 Because [`conclave-edge` Ingress](../conclave-edge/deploy/helm/conclave-edge/templates/edge.yaml) is `alb.ingress.kubernetes.io/scheme: internal` and requires ALB OIDC (`CONCLAVE_EDGE_AUTH=alb`):
 - **Recommended:** Connect through your corporate VPN / AWS Client VPN, or open an SSM port-forward session via a small EC2 jump box in the VPC (`aws ssm start-session --target <INSTANCE_ID> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters '{"host":["<ALB_DNS>"],"portNumber":["443"],"localPortNumber":["8443"]}'`) with a `/etc/hosts` entry mapping `127.0.0.1 conclave-test.example.com`.
 - **Mapping IdP users to POC principals:** Ensure your OIDC `principalClaim` matches a seeded principal ID (`ana`, `ben`, `chloe`, `dana`, `elena`, `frank`), or provision your real IdP users/groups into `conclave-core` via SCIM (`/scim/v2/Users` & `/scim/v2/Groups`) or `seed/world.json`.
+- **First super admin:** set `firstSuperAdmin` in the core chart to that person's principal ID or sign-in name. They get the role within a minute of existing, and give out the rest under Admin > Access.
 
 ---
 
