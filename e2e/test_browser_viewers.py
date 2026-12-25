@@ -570,7 +570,7 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
                       const rect = drawer.getBoundingClientRect();
                       const txt = drawer.innerText || '';
                       const iframe = drawer.querySelector('iframe.sandbox-iframe');
-                      const pdfIframe = drawer.querySelector('iframe.pdf-iframe');
+                      const pdfPage = drawer.querySelector('.pdf-page canvas');
                       const svg = drawer.querySelector('[data-testid="conclave-chart"] svg, [data-testid="conclave-mermaid"] svg');
                       const tbl = drawer.querySelector('table.md-table');
                       const officeCanvas = drawer.querySelector('.office-canvas');
@@ -581,7 +581,7 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
                         txt: txt.slice(0, 600),
                         hasIframe: Boolean(iframe),
                         sandboxAttr: iframe ? iframe.getAttribute('sandbox') : null,
-                        hasPdf: Boolean(pdfIframe && pdfIframe.src.startsWith('blob:')),
+                        hasPdf: Boolean(pdfPage && pdfPage.width > 100),
                         hasSvg: Boolean(svg),
                         hasTable: Boolean(tbl),
                         officeHtmlLen,
@@ -662,8 +662,6 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
                         time.sleep(0.45)
                         typed_txt = cdp.eval("document.querySelector('aside.artifact-drawer')?.innerText || ''")
                         assert "Unsaved edits" in typed_txt, f"HIGH-2: real DOCX typing did not mark dirty (click={focused}): {typed_txt}"
-                        # Verify closing a dirty DOCX triggers window.confirm (M7/HIGH-2)!
-                        cdp.eval("window.__conclaveConfirms = 0; window.confirm = () => { window.__conclaveConfirms++; return true; };")
                     elif mode == "xlsx":
                         # Pass5 Blockers 1 & 3: Edit an XLSX cell, verify toggling edit mode OFF prompts confirm
                         # (Cancel preserves edits!), then Save as v2 and confirm v2 persists the edited value!
@@ -698,10 +696,11 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
                         xl_dirty = cdp.eval("document.querySelector('aside.artifact-drawer')?.innerText || ''")
                         assert "Unsaved edits" in xl_dirty, f"XLSX cell edit did not mark dirty (pt={cell_pt}): {xl_dirty}"
                         # Blocker 3: Clicking 'Editing enabled' OFF must prompt confirm; Cancel keeps edits!
-                        cdp.eval("window.__xlToggleConfirms = 0; window.confirm = () => { window.__xlToggleConfirms++; return false; };")
                         cdp.eval("(() => { const b = [...document.querySelectorAll('aside.artifact-drawer button')].find(x => x.textContent.includes('Editing enabled')); b?.click(); })()")
                         time.sleep(0.3)
-                        assert cdp.eval("window.__xlToggleConfirms") == 1, "Blocker 3: turning off XLSX editing did not prompt!"
+                        assert cdp.eval("Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))"), "Blocker 3: turning off XLSX editing did not ask!"
+                        cdp.eval("[...document.querySelectorAll('[data-testid=\"conclave-confirm\"] button')].find(b => b.textContent === 'Keep editing')?.click()")
+                        time.sleep(0.15)
                         assert "Unsaved edits" in (cdp.eval("document.querySelector('aside.artifact-drawer')?.innerText || ''")), "Blocker 3: Cancel lost XLSX edits!"
                         # Blocker 1: Click 'Save as v2' -> must succeed WITHOUT 'Aborted', advance to v2, and persist '777'!
                         cdp.eval("(() => { const b = [...document.querySelectorAll('aside.artifact-drawer button')].find(x => x.textContent.includes('Save as v2')); b?.click(); })()")
@@ -724,7 +723,10 @@ def test_browser_artifact_viewers_and_csp_exfil_defense():
                 cdp.eval("document.querySelector('aside.artifact-drawer button[aria-label=\"Close artifact drawer\"]')?.click()")
                 time.sleep(0.15)
                 if mode == "docx":
-                    assert cdp.eval("window.__conclaveConfirms || 0") >= 1, "HIGH-2/M7: closing dirty DOCX did not prompt confirm!"
+                    # Closing a dirty DOCX asks first (M7/HIGH-2).
+                    assert cdp.eval("Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))"), "HIGH-2/M7: closing dirty DOCX did not ask!"
+                    cdp.eval("[...document.querySelectorAll('[data-testid=\"conclave-confirm\"] button')].find(b => b.textContent === 'Discard')?.click()")
+                    time.sleep(0.15)
 
             time.sleep(1.0)
             ng_errors = [e for e in cdp.console_errors + cdp.exceptions if "NG0910" in e]
@@ -854,14 +856,16 @@ def test_personal_sessions_working_idle_swr_and_openrouter_admin_ui():
             assert "Northwind" in refreshed["name"], f"Expected auto-title containing Northwind, got {refreshed['name']!r}"
 
             # H8: Verify archiving requires confirmation (Cancel keeps session), then confirm archive + Restore works!
-            cdp.eval("window.__archConfirms = 0; window.confirm = () => { window.__archConfirms++; return false; };")
             cdp.eval("document.querySelector('.session-item.is-active button[aria-label=\"Archive session\"]')?.click()")
             time.sleep(0.25)
-            assert cdp.eval("window.__archConfirms") == 1, "H8: Archive did not prompt confirm!"
+            assert cdp.eval("Boolean(document.querySelector('[data-testid=\"conclave-confirm\"]'))"), "H8: Archive did not ask!"
+            cdp.eval("[...document.querySelectorAll('[data-testid=\"conclave-confirm\"] button')].find(b => b.textContent === 'Cancel')?.click()")
+            time.sleep(0.25)
             assert any(s["space_id"] == created_sid for s in ana.get("/api/spaces").json()), "H8: Cancel still archived session!"
 
-            cdp.eval("window.confirm = () => true;")
             cdp.eval("document.querySelector('.session-item.is-active button[aria-label=\"Archive session\"]')?.click()")
+            time.sleep(0.15)
+            cdp.eval("[...document.querySelectorAll('[data-testid=\"conclave-confirm\"] button')].find(b => b.textContent === 'Archive')?.click()")
             archived_done = False
             for _ in range(25):
                 if not any(s["space_id"] == created_sid for s in ana.get("/api/spaces").json()):
