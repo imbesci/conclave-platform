@@ -11,11 +11,7 @@ package = false
 [dependency-groups]
 dev = ["pytest>=8.3", "httpx>=0.28", "ruff>=0.8"]
 obs = [
-  "fastapi>=0.115",
-  "uvicorn>=0.32",
   "psycopg[binary]>=3.2",
-  "opentelemetry-proto>=1.28",
-  "protobuf>=5.0",
 ]
 
 [tool.pytest.ini_options]

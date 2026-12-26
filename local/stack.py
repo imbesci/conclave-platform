@@ -15,6 +15,7 @@ suitable Postgres if you don't have one. State, logs and files go in conclave-pl
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import secrets
@@ -33,9 +34,9 @@ ROOT = PLATFORM.parent
 STATE = PLATFORM / ".conclave"
 LOGS = STATE / "logs"
 PIDS = STATE / "pids.json"
-OBS_PID = STATE / "obs.pid"
-OBS_PORT = int(os.environ.get("CONCLAVE_OBS_PORT", "8090"))
-OBS_HOST = os.environ.get("CONCLAVE_OBS_HOST", "127.0.0.1")
+OBS_COMPOSE = PLATFORM / "docker-compose.obs.yml"
+OBS_PORT = int(os.environ.get("CONCLAVE_OBS_PORT", "3000"))
+OTLP_PORT = int(os.environ.get("CONCLAVE_OTLP_PORT", "4318"))
 PG = os.environ.get("CONCLAVE_PG", "postgresql://postgres@localhost:5432").rstrip("/")
 # `make e2e` only runs against a stack that has this file: it holds the address of a stack started for tests.
 E2E_OK = STATE / "e2e-ok"
@@ -152,10 +153,8 @@ def env(extra: dict[str, str] | None = None) -> dict[str, str]:
     e.update(BASE_ENV)
     e["CONCLAVE_SERVICE_TOKEN"] = local_secret("CONCLAVE_SERVICE_TOKEN", "service-token")
     e["CRM_API_KEY"] = local_secret("CRM_API_KEY", "crm-key")
-    if e.get("CONCLAVE_OBS_TOKEN"):
-        e["OTEL_EXPORTER_OTLP_HEADERS"] = "Authorization=" + urllib.parse.quote(f"Bearer {e['CONCLAVE_OBS_TOKEN']}")
-    if "OTEL_EXPORTER_OTLP_ENDPOINT" not in e and healthy(f"http://127.0.0.1:{OBS_PORT}/healthz"):
-        e["OTEL_EXPORTER_OTLP_ENDPOINT"] = f"http://127.0.0.1:{OBS_PORT}"
+    if "OTEL_EXPORTER_OTLP_ENDPOINT" not in e and grafana_healthy():
+        e["OTEL_EXPORTER_OTLP_ENDPOINT"] = f"http://127.0.0.1:{OTLP_PORT}"
     e.update(extra or {})
     return e
 
@@ -174,7 +173,19 @@ def healthy(check: str) -> bool:
                 return True
         with urllib.request.urlopen(check, timeout=2) as r:
             return r.status == 200
-    except OSError:
+    except (OSError, http.client.HTTPException):
+        return False
+
+
+def grafana_healthy() -> bool:
+    """Confirm 127.0.0.1:OBS_PORT is specifically Grafana (not an unrelated local dev server on port 3000)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{OBS_PORT}/api/health", timeout=2) as r:
+            if r.status != 200:
+                return False
+            data = json.loads(r.read(4096).decode("utf-8", errors="replace"))
+            return isinstance(data, dict) and data.get("database") == "ok" and "version" in data
+    except (OSError, http.client.HTTPException, ValueError):
         return False
 
 
@@ -250,6 +261,7 @@ def up(for_tests: bool = False) -> None:
     print("databases and migrations")
     for db in ["conclave_app", "conclave_agents", "conclave_sandbox"]:
         createdb(db)
+    observer()
     run("conclave-core", ["uv", "run", "--no-sync", "conclave-db", "migrate"])
     run("conclave-sandbox", ["uv", "run", "--no-sync", "conclave-store-migrate", "sandbox_mcp", "--url", f"{PG}/conclave_sandbox"])
     for module, db in [("store1_mcp", "conclave_store1"), ("docs_mcp", "conclave_docs"), ("actions_mcp", "conclave_actions")]:
@@ -289,17 +301,8 @@ def down() -> None:
     PIDS.unlink(missing_ok=True)
 
 
-def obs_pid() -> int | None:
-    if not OBS_PID.exists():
-        return None
-    try:
-        return int(OBS_PID.read_text().strip())
-    except ValueError:
-        return None
-
-
 def observer() -> str:
-    """A login that can read tables and activity and nothing else, for the Observatory. Returns its server URL."""
+    """A login that can read tables and activity and nothing else, for `python -m observability sql`."""
     psql("postgres", """
         set client_min_messages = warning;
         do $$ begin
@@ -314,63 +317,25 @@ def observer() -> str:
 
 
 def obs_up() -> None:
-    STATE.mkdir(exist_ok=True)
-    LOGS.mkdir(parents=True, exist_ok=True)
-    pid = obs_pid()
-    health_url = f"http://127.0.0.1:{OBS_PORT}/healthz"
-    if pid and alive(pid) and healthy(health_url):
-        print(f"Conclave Observatory is already running (pid {pid}): http://{OBS_HOST}:{OBS_PORT}")
-        return
-    log = (LOGS / "observability.log").open("ab")
-    cmd = [
-        "uv",
-        "run",
-        "--group",
-        "obs",
-        "--no-sync",
-        "python",
-        "-m",
-        "observability.server",
-        "--host",
-        OBS_HOST,
-        "--port",
-        str(OBS_PORT),
-    ]
-    proc = subprocess.Popen(
-        cmd,
-        cwd=PLATFORM,
-        env=env({"CONCLAVE_OBS_PORT": str(OBS_PORT), "CONCLAVE_OBS_HOST": OBS_HOST, "CONCLAVE_OBS_PG": observer()}),
-        stdout=log,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    OBS_PID.write_text(f"{proc.pid}\n")
-    deadline = time.time() + 20
-    while not healthy(health_url):
-        if proc.poll() is not None:
-            sys.exit(f"observability exited; see {LOGS / 'observability.log'}")
+    if not shutil.which("docker"):
+        sys.exit("docker is needed for grafana/otel-lgtm (`make obs-up`). Use `uv run --group obs python -m observability` for CLI diagnostics.")
+    subprocess.run(["docker", "compose", "-f", str(OBS_COMPOSE), "up", "-d"], cwd=PLATFORM, check=True)
+    deadline = time.time() + 60
+    while not grafana_healthy():
         if time.time() > deadline:
-            sys.exit(f"observability did not become healthy; see {LOGS / 'observability.log'}")
-        time.sleep(0.25)
-    print(f"Conclave Observatory is up (pid {proc.pid}): http://{OBS_HOST}:{OBS_PORT}")
+            sys.exit(f"otel-lgtm did not become healthy at http://127.0.0.1:{OBS_PORT}/api/health")
+        time.sleep(0.5)
+    print(f"Grafana OTel-LGTM is up: http://127.0.0.1:{OBS_PORT}  (OTLP HTTP: http://127.0.0.1:{OTLP_PORT})")
 
 
 def obs_down() -> None:
-    pid = obs_pid()
-    if pid and alive(pid):
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except OSError:
-            pass
-        print(f"  stopped observability (pid {pid})")
-    OBS_PID.unlink(missing_ok=True)
+    if shutil.which("docker"):
+        subprocess.run(["docker", "compose", "-f", str(OBS_COMPOSE), "down"], cwd=PLATFORM, check=False)
 
 
 def obs_status() -> None:
-    pid = obs_pid()
-    health_url = f"http://127.0.0.1:{OBS_PORT}/healthz"
-    state = "healthy" if pid and alive(pid) and healthy(health_url) else ("running" if pid and alive(pid) else "stopped")
-    print(f"  {'observability':14} {state}  (http://{OBS_HOST}:{OBS_PORT})")
+    state = "healthy" if grafana_healthy() else "stopped"
+    print(f"  {'observability':14} {state}  (http://127.0.0.1:{OBS_PORT})")
 
 
 def status() -> None:
@@ -395,6 +360,8 @@ if __name__ == "__main__":
         obs_down()
     elif cmd == "obs-status":
         obs_status()
+    elif cmd == "observer":
+        print(observer())
     elif cmd == "logs":
         print((LOGS / f"{sys.argv[2]}.log").read_text()[-20000:])
     else:

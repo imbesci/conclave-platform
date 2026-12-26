@@ -1,0 +1,29 @@
+# Local OpenTelemetry stack (Grafana + Tempo + Loki + Prometheus) for local trace viewing.
+# Bound strictly to loopback with Grafana host-header enforcement, Explore enabled, and no admin write access.
+#   docker compose -f docker-compose.obs.yml up -d
+services:
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.11.4
+    environment:
+      GF_SERVER_DOMAIN: "127.0.0.1"
+      GF_SERVER_ENFORCE_DOMAIN: "true"
+      GF_SERVER_ROOT_URL: "http://127.0.0.1:${CONCLAVE_OBS_PORT:-3000}/"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${CONCLAVE_OBS_PORT:-3000}:3000" # Grafana UI
+      - "127.0.0.1:${CONCLAVE_OTLP_GRPC_PORT:-4317}:4317" # OTLP gRPC
+      - "127.0.0.1:${CONCLAVE_OTLP_PORT:-4318}:4318" # OTLP HTTP
+    volumes:
+      - lgtm-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  lgtm-data: {}

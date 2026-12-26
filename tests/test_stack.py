@@ -20,7 +20,7 @@ def load(path: Path):
 
 @pytest.fixture
 def stack(tmp_path, monkeypatch):
-    for name in ["CONCLAVE_SERVICE_TOKEN", "CRM_API_KEY", "CONCLAVE_OBS_TOKEN", "CONCLAVE_EDGE_AUTH"]:
+    for name in ["CONCLAVE_SERVICE_TOKEN", "CRM_API_KEY", "CONCLAVE_EDGE_AUTH"]:
         monkeypatch.delenv(name, raising=False)
     module = load(PLATFORM / "local" / "stack.py")
     monkeypatch.setattr(module, "STATE", tmp_path)
@@ -28,6 +28,7 @@ def stack(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "SEEDING", tmp_path / "seeding")
     monkeypatch.setattr(module, "E2E_OK", tmp_path / "e2e-ok")
     monkeypatch.setattr(module, "healthy", lambda check: False)
+    monkeypatch.setattr(module, "grafana_healthy", lambda: False)
     return module
 
 

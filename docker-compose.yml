@@ -1,4 +1,5 @@
-# For machines with Docker: the infrastructure the local stack needs. Then `make up` runs Conclave itself.
+# For machines with Docker: Postgres with pgvector. Then `make up` runs Conclave itself.
+# For local trace viewing, run `make obs-up` (uses docker-compose.obs.yml).
 #   docker compose up -d
 services:
   postgres:
@@ -10,10 +11,6 @@ services:
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 2s
-  jaeger:
-    image: jaegertracing/all-in-one:1.62.0
-    environment:
-      COLLECTOR_OTLP_ENABLED: "true"
-    ports: ["127.0.0.1:16686:16686", "127.0.0.1:4318:4318"]
+
 volumes:
   pg: {}

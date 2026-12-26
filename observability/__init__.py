@@ -1,1 +1,1 @@
-"""Conclave Observatory — Platform Owner Investigation & Telemetry Console."""
+"""Conclave local observability CLI (WORM audit, harness JSONL, sandbox workspaces, read-only SQL)."""

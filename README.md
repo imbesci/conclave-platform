@@ -138,9 +138,18 @@ The services listen on this machine only and share secrets made on the first run
 that checks people first. `make seed` puts the demo firm's people, divisions, connectors and policies back as they were;
 `make up` seeds only an empty stack, so what you change in the admin pages stays.
 
-`make obs-up` starts the Observatory on <http://127.0.0.1:8090>. It shows every room, so it answers only on this machine.
-To open it under another name, set `CONCLAVE_OBS_ALLOWED_HOSTS` and `CONCLAVE_OBS_TOKEN`; it then asks for the token.
-Set the token for `make up` too, or no traces arrive.
+`make obs-up` starts `grafana/otel-lgtm` (Grafana + Tempo + Loki + Prometheus) on <http://127.0.0.1:3000> with OTLP on
+`127.0.0.1:4318`/`4317` for local trace viewing (loopback-only with Grafana host enforcement, Explore enabled, and
+anonymous Viewer role). For local WORM audit chain verification, Pi harness JSONL token/cost summaries, sandbox
+workspace inspection, and read-only SQL diagnostics (`make up` or `python3 local/stack.py observer` creates the
+read-only `conclave_observer` login; note that row-level security hides labeled store rows from it):
+
+```sh
+uv run --group obs python -m observability audit verify
+uv run --group obs python -m observability harness stats
+uv run --group obs python -m observability sandbox sessions
+uv run --group obs python -m observability sql conclave_app "SELECT count(*) FROM space"
+```
 
 ### Microsoft Entra ID & ACG Groups (`CONCLAVE_EDGE_AUTH=entra`)
 
