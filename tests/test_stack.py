@@ -72,3 +72,30 @@ def test_e2e_runs_only_against_a_stack_started_for_tests(stack, tmp_path, monkey
     assert not e2e.allowed("https://conclave.example.com", tmp_path)
     stack.down()
     assert not e2e.allowed(stack.EDGE_URL, tmp_path)
+
+
+def test_agents_run_on_the_node_the_image_runs(stack, tmp_path, monkeypatch):
+    """Node 26 queued every model call behind the one before it; the stack must not start on it unnoticed."""
+    versions = {}
+    for name, version in [("node26", (26, 5, 0)), ("old22", (22, 17, 0)), ("node22", (22, 24, 0))]:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "node").write_text("")
+        versions[str(tmp_path / name / "node")] = version
+    monkeypatch.setattr(stack, "node_version", lambda node: versions.get(node, ()))
+    monkeypatch.setattr(stack, "NODE_HOMES", ())
+    monkeypatch.delenv("CONCLAVE_NODE", raising=False)
+
+    monkeypatch.setattr(stack.shutil, "which", lambda name: str(tmp_path / "node26" / "node"))
+    stack.node_bin.cache_clear()
+    with pytest.raises(SystemExit, match="Node 22"):
+        stack.up()
+
+    monkeypatch.setenv("CONCLAVE_NODE", str(tmp_path / "old22" / "node"))
+    stack.node_bin.cache_clear()
+    assert stack.node_bin() is None, "22.17 cannot run the TypeScript sources"
+
+    monkeypatch.setenv("CONCLAVE_NODE", str(tmp_path / "node22" / "node"))
+    stack.node_bin.cache_clear()
+    assert stack.node_bin() == str(tmp_path / "node22" / "node")
+    assert stack.env()["PATH"].split(":")[0] == str(tmp_path / "node22"), "services find this Node first"
+    stack.node_bin.cache_clear()

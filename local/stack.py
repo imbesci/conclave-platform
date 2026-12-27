@@ -9,12 +9,13 @@
     python local/stack.py logs edge
 
 Needs: Postgres 16 with pgvector on CONCLAVE_PG (default postgresql://postgres@localhost:5432, trust auth), the
-`temporal` CLI, uv, Node 22.18+ with pnpm, and the six repos side by side. `docker compose up postgres` starts a
+`temporal` CLI, uv, Node 22 (22.18 or later) with pnpm, and the six repos side by side. `docker compose up postgres` starts a
 suitable Postgres if you don't have one. State, logs and files go in conclave-platform/.conclave/.
 """
 
 from __future__ import annotations
 
+import functools
 import http.client
 import json
 import os
@@ -148,9 +149,45 @@ def local_secret(setting: str, file: str) -> str:
     return path.read_text().strip()
 
 
+# The Node major conclave-agents' Dockerfile runs. Node 26's built-in fetch speaks HTTP/2 and sends the worker's model calls
+# one at a time on one connection, so a run and its subagents queue behind each other. Node 22 opens a connection each.
+NODE_MAJOR, NODE_MINOR = 22, 18
+NODE_HOMES = ("/opt/homebrew/opt", "/usr/local/opt")
+
+
+def node_version(node: str) -> tuple[int, ...]:
+    try:
+        out = subprocess.run([node, "--version"], stdout=subprocess.PIPE, text=True, timeout=10).stdout
+        return tuple(int(n) for n in out.strip().lstrip("v").split("."))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ()
+
+
+@functools.cache
+def node_bin() -> str | None:
+    """The Node to run the agents with: CONCLAVE_NODE, the one on PATH, or Homebrew's node@22, if it is a Node 22."""
+    places = [os.environ.get("CONCLAVE_NODE"), shutil.which("node"), *(f"{home}/node@{NODE_MAJOR}/bin/node" for home in NODE_HOMES)]
+    for node in places:
+        version = node_version(node) if node and Path(node).exists() else ()
+        if version[:1] == (NODE_MAJOR,) and version >= (NODE_MAJOR, NODE_MINOR):
+            return node
+    return None
+
+
+def need_node() -> None:
+    if not node_bin():
+        have = ".".join(map(str, node_version(shutil.which("node") or "node"))) or "none"
+        sys.exit(
+            f"Conclave's agents run on Node {NODE_MAJOR} ({NODE_MAJOR}.{NODE_MINOR} or later), as on AWS; `node` here is {have}. "
+            f"Install it (`brew install node@{NODE_MAJOR}`) or set CONCLAVE_NODE to its path."
+        )
+
+
 def env(extra: dict[str, str] | None = None) -> dict[str, str]:
     e = {k: v for k, v in os.environ.items() if not k.startswith("VIRTUAL_ENV")}
     e.update(BASE_ENV)
+    if node_bin():  # first on PATH, so `node` and pnpm's scripts all get the same one
+        e["PATH"] = os.pathsep.join([str(Path(node_bin()).parent), e.get("PATH", "")])
     e["CONCLAVE_SERVICE_TOKEN"] = local_secret("CONCLAVE_SERVICE_TOKEN", "service-token")
     e["CRM_API_KEY"] = local_secret("CRM_API_KEY", "crm-key")
     if "OTEL_EXPORTER_OTLP_ENDPOINT" not in e and grafana_healthy():
@@ -251,6 +288,7 @@ def needs_seed() -> bool:
 
 
 def up(for_tests: bool = False) -> None:
+    need_node()
     STATE.mkdir(exist_ok=True)
     new_token = not os.environ.get("CONCLAVE_SERVICE_TOKEN") and not (STATE / "service-token").exists()
     if new_token and any(alive(pid) for pid in pids().values()):
