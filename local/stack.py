@@ -157,7 +157,7 @@ NODE_HOMES = ("/opt/homebrew/opt", "/usr/local/opt")
 
 def node_version(node: str) -> tuple[int, ...]:
     try:
-        out = subprocess.run([node, "--version"], stdout=subprocess.PIPE, text=True, timeout=10).stdout
+        out = subprocess.run([node, "--version"], check=False, stdout=subprocess.PIPE, text=True, timeout=10).stdout
         return tuple(int(n) for n in out.strip().lstrip("v").split("."))
     except (OSError, ValueError, subprocess.SubprocessError):
         return ()
