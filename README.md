@@ -130,8 +130,10 @@ make down
 (session, policy, broker), the data servers and the CRM mock, the outbox relay, sandbox-mcp on the local backend,
 the agent worker and API, and the edge. Logs, files, the outbox mailbox and agent storage go in `.conclave/`. Models
 are scripted by default; set `CONCLAVE_MODEL_PROVIDER=openrouter` + `OPENROUTER_API_KEY` + `CONCLAVE_MODEL_ID` (for
-example `CONCLAVE_MODEL_ID=openai/gpt-4o`, or configure an encrypted OpenRouter API key and any `vendor/model` ID
-live in **Admin → Platform**), or set `CONCLAVE_MODEL_PROVIDER=bedrock` (with AWS credentials) to use Claude on Bedrock.
+example `CONCLAVE_MODEL_ID=openai/gpt-4o`), or set `CONCLAVE_MODEL_PROVIDER=bedrock` (with AWS credentials) to use Claude
+on Bedrock. An admin can also do this live in **Admin → Platform**: store an encrypted OpenRouter API key, choose the
+provider, and list the models enabled for it (up to 10 per provider). People, workflows and the default models can only
+use models on that list; a default set by the environment is allowed while it is in force.
 
 The services listen on this machine only and share secrets made on the first run (`.conclave/service-token`,
 `.conclave/crm-key`). In `dev` sign-in anyone who can open the page can be anyone, so share it only through something
