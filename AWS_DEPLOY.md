@@ -55,6 +55,10 @@ This guide walks step by step through deploying Conclave to an AWS account (test
    - An inference profile, also an application one, needs its own ARN and the foundation model's ARN in every region it
      can send a request to. A `*` for the region covers them all.
    - A provisioned model or a custom model deployment needs its own ARN.
+   - After the first install, choose AWS Bedrock as the provider in Admin, Platform, even though `model.provider` already
+     says it. From then on only that page's list decides which models run, and nothing in the environment adds to it.
+   - A model marked "Price unknown" there is counted at a high rate, so spending caps still hold but are reached sooner.
+   - When you upgrade to a version that takes ARNs, roll out agents, then core, then edge, and enter ARNs after all three.
    - An ARN of another region is called in that region, through the NAT gateway and not the VPC's Bedrock endpoint.
 2. **ACM TLS certificate:** Issue or import an ACM certificate in your target region for your Conclave hostname (e.g. `conclave-test.example.com`).
 3. **OIDC Identity Provider app (Okta, Microsoft Entra ID, or AWS Cognito):**
