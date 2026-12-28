@@ -30,7 +30,7 @@ variable "admin_role_arns" {
 }
 
 variable "bedrock_model_arns" {
-  description = "Bedrock models and inference profiles the agents and embedder may invoke"
+  description = "ARNs of the Bedrock models and inference profiles the agents and embedder may invoke. A model enabled in Admin, Platform has to be covered here too. For an inference profile, list the profile and its foundation model."
   type        = list(string)
   default = [
     "arn:aws:bedrock:*::foundation-model/anthropic.*",

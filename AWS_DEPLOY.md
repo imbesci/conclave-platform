@@ -35,6 +35,27 @@ This guide walks step by step through deploying Conclave to an AWS account (test
 1. **Amazon Bedrock model access:** Ensure your account can invoke:
    - Anthropic Claude (`us.anthropic.claude-sonnet-4-5-20250929-v1:0` or your chosen Bedrock inference profile in `model.id`)
    - Amazon Titan Text Embeddings v2 (`amazon.titan-embed-text-v2:0`) — unless using `embedder: hashing` for a Bedrock-free test deploy.
+
+   In Admin, Platform an admin can enable other Bedrock models, by ID or by ARN. The pods may call only what
+   `bedrock_model_arns` lists in `terraform.tfvars`: by default Anthropic models, their `us.` inference profiles and the
+   Titan embedder. The Amazon Nova models that a new install has in its list are not in it. For any other model, add its
+   ARN there too, then run `make tf-plan` and `make tf-apply`. Until then AWS refuses the model, and a run on it fails and
+   says so. What you set replaces the default, so keep the lines you still need:
+
+   ```hcl
+   bedrock_model_arns = [
+     "arn:aws:bedrock:*::foundation-model/anthropic.*",
+     "arn:aws:bedrock:*:*:inference-profile/us.anthropic.*",
+     "arn:aws:bedrock:*::foundation-model/amazon.titan-embed-text-v2:0",
+     "arn:aws:bedrock:*::foundation-model/amazon.nova-pro-v1:0",
+     "arn:aws:bedrock:us-east-1:<ACCOUNT_ID>:application-inference-profile/<PROFILE_ID>",
+   ]
+   ```
+
+   - An inference profile, also an application one, needs its own ARN and the foundation model's ARN in every region it
+     can send a request to. A `*` for the region covers them all.
+   - A provisioned model or a custom model deployment needs its own ARN.
+   - An ARN of another region is called in that region, through the NAT gateway and not the VPC's Bedrock endpoint.
 2. **ACM TLS certificate:** Issue or import an ACM certificate in your target region for your Conclave hostname (e.g. `conclave-test.example.com`).
 3. **OIDC Identity Provider app (Okta, Microsoft Entra ID, or AWS Cognito):**
    - Register a confidential OIDC Web application.
