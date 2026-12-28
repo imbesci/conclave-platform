@@ -9,13 +9,15 @@
 ``run`` opens pages as the web app does (its two live connections, and what it asks for again and again) against an edge
 with dev sign-in, waits until they have settled, and counts the database's transactions and statements for a while. What
 the services do on their own is measured first and taken off. The times below follow web/src/App.tsx; change them together.
-It needs `pg_stat_statements` for the statements. Never point it at a database anybody uses: `seed` writes to it.
+Pages do some things only every five minutes, hence the long wait before the count. Not counted: with Entra sign-in, each
+person's groups are also looked up again about once a minute. It needs `pg_stat_statements` for the statements. Never point it at a database anybody uses: `seed` writes to it.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import multiprocessing
 import random
@@ -93,13 +95,16 @@ class Counter:
 
 
 class Page:
-    def __init__(self, i: int, a: argparse.Namespace, http: httpx.AsyncClient, asked: list, lost: list) -> None:
+    def __init__(self, i: int, a: argparse.Namespace, http: httpx.AsyncClient, asked: list, lost: list, count) -> None:
         i %= a.people  # with more pages than people, some have two open
         self.who, self.a, self.http, self.asked, self.lost = f"p{i}", a, http, asked, lost
         # A quarter in a large room, a quarter in a small one, half in a session of their own.
         self.room = f"big{i // 160}" if i % 4 == 0 else f"room{(i // 2) % (a.people // 2)}" if i % 2 == 0 else f"own{i}_0"
+        self.open = count
         self.telling: asyncio.Task | None = None
         self.asked_at = 0.0
+        self.pending_at = 0.0
+        self.pending: asyncio.Task | None = None
 
     async def get(self, path: str) -> None:
         t = time.monotonic()
@@ -116,6 +121,11 @@ class Page:
         self.telling, self.asked_at = None, time.monotonic()
         await self.get(ROOMS)
 
+    async def told_pending(self) -> None:
+        await asyncio.sleep(max(self.pending_at + 3 - time.monotonic(), 0) + random.random())
+        self.pending, self.pending_at = None, time.monotonic()
+        await asyncio.gather(*(self.get(p) for p in PENDING))
+
     async def write(self) -> None:
         """Somebody writes in the room they have open, ``--messages`` times a minute over all pages."""
         while True:
@@ -128,17 +138,27 @@ class Page:
             await asyncio.gather(*(self.get(p) for p in paths))
             await asyncio.sleep(seconds)
 
+    @contextlib.asynccontextmanager
+    async def counted(self):
+        with self.open.get_lock():
+            self.open.value += 1
+        try:
+            yield
+        finally:
+            with self.open.get_lock():
+                self.open.value -= 1
+
     async def listen(self, path: str) -> None:
         url = self.a.edge.replace("http", "ws", 1) + f"{path}?as={self.who}"
         while True:
             try:
-                async with websockets.connect(url, max_size=None, open_timeout=120, ping_interval=None) as ws:
+                async with websockets.connect(url, max_size=None, open_timeout=120, ping_interval=None) as ws, self.counted():
                     async for raw in ws:
                         what = set(json.loads(raw).get("what") or [])
                         if what & {"rooms", "all"} and self.telling is None:
                             self.telling = asyncio.create_task(self.told())
-                        if what & {"pending", "notifications", "all"}:
-                            await asyncio.gather(*(self.get(p) for p in PENDING))
+                        if what & {"pending", "notifications", "all"} and self.pending is None:
+                            self.pending = asyncio.create_task(self.told_pending())
             except (OSError, websockets.WebSocketException, TimeoutError):
                 pass
             self.lost.append(time.monotonic())
@@ -153,14 +173,14 @@ class Page:
         )  # fmt: skip
 
 
-def browse(a: argparse.Namespace, first: int, last: int, stop, out) -> None:
+def browse(a: argparse.Namespace, first: int, last: int, stop, out, count) -> None:
     """Some of the pages, in a process of their own: one process with all of them is slower than what it measures."""
     asked: list = []
     lost: list = []
 
     async def go() -> None:
         async with httpx.AsyncClient(timeout=60, limits=httpx.Limits(max_connections=200, keepalive_expiry=4)) as http:
-            tasks = [asyncio.create_task(Page(i, a, http, asked, lost).run()) for i in range(first, last)]
+            tasks = [asyncio.create_task(Page(i, a, http, asked, lost, count).run()) for i in range(first, last)]
             await asyncio.to_thread(stop.wait)
             for t in tasks:
                 t.cancel()
@@ -184,13 +204,15 @@ def measure(a: argparse.Namespace) -> None:
 
     alone = rate(a.seconds)
     print(f"no pages : {alone[0]:7.1f} transactions/s {alone[1]:8.1f} statements/s  {alone[2]:5.1f}% of one database core", flush=True)
-    stop, out = multiprocessing.Event(), multiprocessing.Queue()
+    stop, out, count = multiprocessing.Event(), multiprocessing.Queue(), multiprocessing.Value("i", 0)
     workers = [
-        multiprocessing.Process(target=browse, args=(a, i, min(i + EACH, a.pages), stop, out)) for i in range(0, a.pages, EACH)
+        multiprocessing.Process(target=browse, args=(a, i, min(i + EACH, a.pages), stop, out, count)) for i in range(0, a.pages, EACH)
     ]
     for w in workers:
         w.start()
     time.sleep(a.ramp + a.settle)
+    if count.value < 2 * a.pages:
+        print(f"WARNING: only {count.value} of {2 * a.pages} live connections are open, so what follows is too low")
     c.reset()
     began = time.monotonic()
     busy = rate(a.seconds)
@@ -226,7 +248,7 @@ if __name__ == "__main__":
     r.add_argument("--pages", type=int, default=800)
     r.add_argument("--seconds", type=float, default=60)
     r.add_argument("--ramp", type=float, default=60)
-    r.add_argument("--settle", type=float, default=20)
+    r.add_argument("--settle", type=float, default=360)
     r.add_argument("--rooms-every", type=float, default=66)
     r.add_argument("--pending-every", type=float, default=300)
     r.add_argument("--messages", type=float, default=0, help="written a minute, over all pages")
