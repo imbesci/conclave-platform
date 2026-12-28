@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """What people who only have Conclave open cost the database.
 
     PG=postgresql://postgres@localhost:5432
@@ -41,7 +40,7 @@ def seed(a: argparse.Namespace) -> None:
         if conn.execute("select 1 from principal where not is_service limit 1").fetchone():
             raise SystemExit("this database already has people in it; use a new one")
         conn.execute("set local session_replication_role = replica")  # no triggers: this is history, not news
-        run = lambda sql: conn.execute(sql.replace(":n", str(n)))  # noqa: E731
+        run = lambda sql: conn.execute(sql.replace(":n", str(n)))
         run("insert into acg_group select 'g'||i, 'Group '||i from generate_series(0, 39) i")
         run("insert into principal (principal_id, display_name) select 'p'||i, 'Person '||i from generate_series(0, :n - 1) i")
         run("insert into principal_group select 'p'||i, 'g'||((i + k * 7) % 40) from generate_series(0, :n - 1) i, generate_series(0, 4) k on conflict do nothing")
@@ -232,8 +231,8 @@ def measure(a: argparse.Namespace) -> None:
         print(f"room list: {statistics.median(took) * 1000:.0f} ms usually, {took[int(len(took) * 0.95)] * 1000:.0f} ms for the slowest 5% ({len(took)} asked)")
     failed = Counts(r[1] for r in asked if not r[3])
     print(f"live connections lost: {len(lost)}, requests failed: {dict(failed) or 0} of {len(asked)}")
-    for row in top:
-        print("  %7d x %8s ms = %8s ms  %s" % row)
+    for calls, mean, total, query in top:
+        print(f"  {calls:7d} x {mean!s:>8} ms = {total!s:>8} ms  {query}")
 
 
 if __name__ == "__main__":
