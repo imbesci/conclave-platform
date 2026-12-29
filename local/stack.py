@@ -97,8 +97,6 @@ BASE_ENV = {
             "CONCLAVE_SMTP_USER",
             "CONCLAVE_SMTP_PASSWORD",
             "CONCLAVE_SMTP_TLS",
-            "CONCLAVE_SLACK_BOT_TOKEN",
-            "CONCLAVE_SLACK_SIGNING_SECRET",
             "CONCLAVE_TEAMS_APP_ID",
             "CONCLAVE_TEAMS_APP_PASSWORD",
             "CONCLAVE_TEAMS_TENANT_ID",
@@ -129,10 +127,7 @@ SERVICES: list[tuple[str, str, list[str], dict[str, str], str]] = [
     ("edge", "conclave-edge", ["uv", "run", "--no-sync", "edge-api"], {"PORT": "8080"}, "http://localhost:8080/healthz"),
     ("chat-adapter", "conclave-edge", ["uv", "run", "--no-sync", "chat-adapter"], {"PORT": "8085"}, "http://localhost:8085/healthz"),
 ]
-_CHAT_ENABLED = bool(
-    (os.environ.get("CONCLAVE_SLACK_BOT_TOKEN") and os.environ.get("CONCLAVE_SLACK_SIGNING_SECRET"))
-    or (os.environ.get("CONCLAVE_TEAMS_APP_ID") and os.environ.get("CONCLAVE_TEAMS_APP_PASSWORD"))
-)
+_CHAT_ENABLED = bool(os.environ.get("CONCLAVE_TEAMS_APP_ID") and os.environ.get("CONCLAVE_TEAMS_APP_PASSWORD"))
 STAGES = [["temporal", "session", "policy", "broker"], ["crm-mock", "store1", "docs", "crm", "actions", "relay", "sandbox"],
           ["agents-worker", "agents-api", "edge", *(["chat-adapter"] if _CHAT_ENABLED else [])]]
 

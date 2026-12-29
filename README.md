@@ -33,7 +33,7 @@ Clone all six side by side.
 - **Labeled Data Plane & Multi-Page PDF / Office Ingestion:** Out-of-the-box MCP servers for structured SQL (`store1-mcp`), `pgvector` semantic search over Markdown, multi-page PDFs, and Word/Excel/PowerPoint files via Extend-HQ (`extend-pages`, `duke-sheets`, `extend-slides`) with hidden-slide/sheet/deleted-revision filtering (`docs-mcp`), per-user ACL client notes (`crm-mcp`, suppressed in policy-scoped division spaces), and flow-checked outbound actions (`actions-mcp` + outbox relay).
 - **Isolated MicroVM / Docker Sandboxes & Extend-HQ Office Deliverables:** Executes agent-written Python and isolated Rust-backed Extend-HQ Office tools (`office_inspect`, `office_export_html`, `office_create`, `office_mutate`, `render_deliverable`) inside routeless AWS Fargate microVM warm pools (or locked-down `--network=none` Docker containers locally) with allowlisted Envoy egress, deterministic OOXML/zip-bomb/tar-bomb/DLP scanning, and watermarked `.docx`, `.xlsx` (live evaluated formulas via DukeSheets), `.pptx`, and `.pdf` deliverables.
 - **Taint Tracking, Outbound Flow-Checks & Multi-Stage Approvals:** Tracks every label an agent reads into a task taint ledger, blocks outbound emails/shares to unauthorized recipients before approval is even requested, and supports declarative multi-stage approval policies (e.g., requester → Compliance) with zero-worker-hold Temporal sleep.
-- **Microsoft Teams & Slack Channel Bridge:** Binds division or private spaces to Teams/Slack channels with HMAC-SHA256 replay-protected webhooks, self-confirmed user links, live flow-checked answer delivery, and interactive Adaptive Cards v1.5 / Slack Block Kit multi-stage approvals.
+- **Microsoft Teams Channel Bridge:** Binds division or private spaces to Teams channels with HMAC-SHA256 replay-protected webhooks, self-confirmed user links, live flow-checked answer delivery, and interactive Adaptive Cards v1.5 multi-stage approvals.
 - **Scheduled Playbooks & Diff Alerts:** Recurring division and global playbooks powered by KMS-encrypted Temporal Schedules (`AES-256-GCM`) with metric/bullet diffing, configurable materiality thresholds, and Inbox delta alerts.
 - **Immutable Audit & Enterprise AWS Infrastructure:** 7-year S3 Object Lock WORM audit trail, redacted OpenTelemetry → AWS X-Ray tracing, private EKS 1.34 + 3× Aurora PostgreSQL 16.6 Serverless v2 (RDS IAM auth) + EKS Pod Identity + VPC CNI default-deny NetworkPolicies, plus opt-in POC seed Jobs and an 18-test end-to-end canary suite.
 
@@ -44,7 +44,7 @@ flowchart TB
   subgraph Edge["1. Entry & Edge Plane (ns: edge · conclave-edge)"]
     direction LR
     UI["Angular 22 SPA + Internal OIDC ALB"]
-    Bridge["Teams & Slack Bridge (HMAC-SHA256)"]
+    Bridge["Teams Bridge (HMAC-SHA256)"]
     EdgeAPI["conclave-edge-api (SSE, Citations, Lineage, Approvals)"]
     UI --> EdgeAPI
     Bridge --> EdgeAPI

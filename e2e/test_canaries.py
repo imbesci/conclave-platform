@@ -844,8 +844,8 @@ def test_feature5_citations_deliverables_and_teams_bridge(stack_is_up):
         "/api/channel-bindings",
         json={
             "space_id": "div-credit",
-            "provider": "slack",
-            "external_channel_id": f"C_CREDIT_{suffix}",
+            "provider": "teams",
+            "external_channel_id": f"19:e2e-desk-{suffix}@thread.tacv2",
             "external_channel_name": f"#credit-desk-{suffix}",
             "allowed_external_users": {f"U_ANA_{suffix}": "ana"},
             "post_agent_answers": True,
@@ -929,13 +929,13 @@ def test_feature5_citations_deliverables_and_teams_bridge(stack_is_up):
             d["kind"] == "agent_answer" and d["reference_id"] == final_msg["message_id"] and d["status"] == "blocked"
             for d in delivs_after
         )
-        # Meanwhile the credit-only desk channel (ana) receives the Slack Block Kit answer card cleanly!
+        # Meanwhile the credit-only desk channel (ana) receives the answer card cleanly!
         desk_delivs = ana.get(f"/api/channel-bindings/{desk_binding['binding_id']}/deliveries").json()
         assert any(
             d["kind"] == "agent_answer"
             and d["reference_id"] == final_msg["message_id"]
             and d["status"] == "recorded"
-            and "blocks" in d["card_payload"]
+            and d["card_payload"]["type"] == "AdaptiveCard"
             for d in desk_delivs
         )
     finally:

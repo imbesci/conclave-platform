@@ -131,7 +131,6 @@ dns_allowed_domains = [
   "login.example.com",                                  # your identity provider
   # "openrouter.ai",                                    # model.provider: openrouter
   # "login.microsoftonline.com", "graph.microsoft.com", # authMode: entra
-  # "slack.com", "*.slack.com",                         # Slack
   # "login.microsoftonline.com", "*.botframework.com", "smba.trafficmanager.net", # Teams
   # "fcm.googleapis.com", "*.push.services.mozilla.com", "*.push.apple.com", "*.notify.windows.com", # browser push
 ]
