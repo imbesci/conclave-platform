@@ -50,6 +50,7 @@ releases:
     namespace: core
     createNamespace: true
     chart: ../../conclave-core/deploy/helm/conclave-core
+    needs: [observability/otel-collector]
     values:
       - image: { repository: "{{ .Values.ecrRegistry }}/conclave-core", tag: {{ .Values | get "imageTags.core" .Values.imageTag | quote }} }
         database: { host: {{ .Values.appDbEndpoint }}, adminSecret: conclave-app-admin }

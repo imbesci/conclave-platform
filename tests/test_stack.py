@@ -42,6 +42,10 @@ def test_services_share_secrets_made_on_this_machine(stack, tmp_path):
 
 def test_services_listen_on_this_machine_only(stack):
     assert stack.env()["HOST"] == "127.0.0.1"
+    assert stack.env()["CONCLAVE_LOG_FORMAT"] == "json"
+    for name, _repo, _cmd, extra, _check in stack.SERVICES:
+        if name != "temporal":
+            assert extra.get("OTEL_SERVICE_NAME"), f"service {name} missing OTEL_SERVICE_NAME"
     compose = (PLATFORM / "docker-compose.yml").read_text()
     ports = [line for line in compose.splitlines() if "ports:" in line]
     assert ports and all(line.count(":") - 1 == 2 * line.count("127.0.0.1:") for line in ports)

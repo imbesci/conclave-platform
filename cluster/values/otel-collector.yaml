@@ -1,5 +1,8 @@
 # One collector for every Conclave service. Traces carry ids and metadata only; the redaction processor drops any
-# attribute that could hold content (prompts, completions, tool arguments or results) as a second line of defence.
+# attribute that could hold content (prompts, completions, tool arguments, full URLs, raw SQL, or exception stacks)
+# and redacts secret token patterns as a second line of defence.
+# All Conclave SDKs generate W3C trace IDs with a 32-bit Unix epoch prefix, making them valid W3C Trace Context AND
+# natively accepted by AWS X-Ray PutTraceSegments.
 mode: deployment
 fullnameOverride: otel-collector # every chart sends to http://otel-collector.observability:4318
 serviceAccount:
@@ -14,6 +17,10 @@ config:
       protocols:
         { http: { endpoint: 0.0.0.0:4318 }, grpc: { endpoint: 0.0.0.0:4317 } }
   processors:
+    memory_limiter:
+      check_interval: 1s
+      limit_percentage: 75
+      spike_limit_percentage: 25
     batch: {}
     redaction:
       allow_all_keys: true
@@ -22,14 +29,43 @@ config:
         - "gen_ai\\.(prompt|completion).*"
         - "gen_ai\\.tool\\.call\\.(arguments|result)"
         - ".*\\.(body|content|text)$"
+        - "^http\\.url$"
+        - "^url\\.(full|query)$"
+        - "^db\\.(statement|query\\.text)$"
+        - "^exception\\.(message|stacktrace)$"
+      blocked_values:
+        - "Bearer\\s+[A-Za-z0-9._\\-]{12,}"
+        - "eyJ[A-Za-z0-9_\\-]{10,}\\.[A-Za-z0-9_\\-]{10,}\\.[A-Za-z0-9_\\-]{10,}"
+        - "(?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16}"
+        - "sk-or-v1-[A-Za-z0-9]{10,}"
+        - "sk-[A-Za-z0-9_\\-]{20,}"
+        - "gh[pousr]_[A-Za-z0-9]{20,}"
+        - "xox[baprs]-[A-Za-z0-9\\-]{10,}"
+        - "://[^:\\s/@]*:[^@\\s/]+@"
+        - "/(?:webhookb2|webhooks|IncomingWebhook|hooks)/[^\\s\"'?#]+"
+        - "-----BEGIN [A-Z ]+PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]+PRIVATE KEY-----"
       summary: info
   exporters:
-    awsxray: {}
+    awsxray:
+      indexed_attributes:
+        - "conclave.service"
+        - "conclave.caller_service"
+        - "conclave.task_id"
+        - "conclave.root_task_id"
+        - "conclave.space_id"
+        - "conclave.session_id"
+        - "conclave.sandbox_id"
+        - "conclave.workflow_id"
+        - "conclave.launch_id"
+        - "conclave.approval_id"
+        - "conclave.outbox_id"
+        - "gen_ai.tool.name"
+        - "http.route"
   service:
     pipelines:
       traces:
         {
           receivers: [otlp],
-          processors: [redaction, batch],
+          processors: [memory_limiter, redaction, batch],
           exporters: [awsxray],
         }

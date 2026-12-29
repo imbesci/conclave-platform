@@ -162,6 +162,76 @@ def test_cli_returns_clean_error_without_traceback(capsys):
     assert "error:" in capsys.readouterr().err
 
 
+def test_trace_and_logs_unified_investigation(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr(cli, "HARNESS_DIR", tmp_path / "harness")
+    monkeypatch.setattr(cli, "fetch_tempo_trace", lambda tid: (False, []))
+    (tmp_path / "logs").mkdir()
+    tid = "6952be24deadbeef0123456789abcdef"
+    assert cli.normalize_trace_id(tid) == tid
+    assert cli.normalize_trace_id(f"00-{tid}-0102030405060708-01") == tid
+    assert cli.normalize_trace_id("1-6952be24-deadbeef0123456789abcdef") == tid
+    with pytest.raises(ValueError):
+        cli.normalize_trace_id("not-a-trace")
+
+    (tmp_path / "logs" / "edge.log").write_text(
+        json.dumps(
+            {
+                "ts": "2026-12-29T18:00:00.100Z",
+                "level": "INFO",
+                "service": "conclave-edge-api",
+                "event": "http.request",
+                "msg": "POST /api/spaces -> 201",
+                "trace_id": tid,
+                "span_id": "1111222233334444",
+                "task_id": "t_unified_1",
+            }
+        )
+        + "\n"
+    )
+    (tmp_path / "logs" / "session.log").write_text(
+        json.dumps(
+            {
+                "ts": "2026-12-29T18:00:00.120Z",
+                "level": "ERROR",
+                "service": "conclave-session",
+                "event": "token.denied",
+                "msg": "denied Bearer secret_token_abcdefgh123456",
+                "trace_id": tid,
+                "span_id": "5555666677778888",
+                "task_id": "t_unified_1",
+            }
+        )
+        + "\n"
+    )
+    report = cli.investigate_trace(f"00-{tid}-1111222233334444-01", include_db=False)
+    assert report["trace_id"] == tid
+    assert report["xray_trace_id"] == f"1-{tid[:8]}-{tid[8:]}"
+    assert report["summary"]["services"] == ["conclave-edge-api", "conclave-session"]
+    assert report["summary"]["log_count"] == 2
+    assert report["summary"]["error_count"] == 1
+    assert report["summary"]["task_ids"] == ["t_unified_1"]
+    assert "secret_token_abcdefgh123456" not in json.dumps(report)
+
+    # Verify bounded latest-N ordering (limit=1 returns the latest record, not oldest)
+    latest_one = cli.query_logs(trace_id=tid, limit=1)
+    assert len(latest_one) == 1 and latest_one[0]["service"] == "conclave-session"
+
+    # Verify DB errors are surfaced instead of silently swallowed
+    monkeypatch.setattr(cli, "query_all", lambda *a, **kw: (_ for _ in ()).throw(OSError("db unreachable")))
+    err_report = cli.investigate_trace(tid, include_db=True)
+    assert err_report["summary"].get("db_errors")
+
+    tree = cli.render_trace_tree(report)
+    assert tid in tree and f"1-{tid[:8]}-{tid[8:]}" in tree and "conclave-edge-api" in tree and "conclave-session" in tree
+
+    assert cli.main(["trace", tid, "--no-db", "--format", "tree"]) == 0
+    assert tid in capsys.readouterr().out
+    assert cli.main(["logs", "--trace-id", tid, "--level", "ERROR"]) == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert len(parsed) == 1 and parsed[0]["service"] == "conclave-session"
+
+
 @pytest.mark.skipif(not PG, reason="needs CONCLAVE_TEST_PG")
 def test_sql_box_reads_tables_and_nothing_else(monkeypatch, tmp_path):
     file = tmp_path / "key.pem"

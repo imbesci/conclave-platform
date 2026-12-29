@@ -1,20 +1,26 @@
-"""Conclave local diagnostic CLI: WORM audit verifier, Pi harness JSONL analytics, sandbox & read-only SQL inspector.
+"""Conclave unified diagnostic & trace investigation CLI.
 
-Local traces are handled by ``grafana/otel-lgtm`` (``make obs-up``) and Temporal UI (``:8233``).
+Correlates W3C ``trace_id`` across OTLP/Tempo spans, structured JSON service logs, PostgreSQL entities/audit
+trails, Pi Durable harness transcripts, and sandbox workspaces into one causal timeline for humans and AI.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
 import decimal
 import hashlib
+import heapq
+import http.client
 import json
 import math
 import os
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 from typing import Any
@@ -28,6 +34,12 @@ STATE_DIR = Path(os.environ.get("CONCLAVE_STATE_DIR", str(PLATFORM_DIR / ".concl
 AUDIT_DIR = STATE_DIR / "audit"
 HARNESS_DIR = STATE_DIR / "harness"
 SANDBOX_DIR = STATE_DIR / "sandboxes"
+LOGS_DIR = STATE_DIR / "logs"
+OBS_PORT = int(os.environ.get("CONCLAVE_OBS_PORT", "3000"))
+
+_TRACE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_TRACEPARENT_RE = re.compile(r"^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$")
+_XRAY_TRACE_RE = re.compile(r"^1-([0-9a-f]{8})-([0-9a-f]{24})$")
 
 
 def _default_observer_pg() -> str:
@@ -55,9 +67,24 @@ SENSITIVE_KEY_RE = re.compile(
     r"(ciphertext|nonce|signing_secret|api_key|secret_key|control_key|password|private_key|broker_key|codec_key)",
     re.IGNORECASE,
 )
+_DSN_PASSWORD_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.\-]*://[^:\s/@]*:)[^@\s/]+(@)")
+_WEBHOOK_PATH_RE = re.compile(r"(/(?:webhookb2|webhooks|IncomingWebhook|hooks))/[^\s\"'?#]+", re.IGNORECASE)
+_URL_QUERY_IN_TEXT_RE = re.compile(r"(https?://[^\s\"'<>)}\]?#]+)\?[^\s\"'<>)}\]#]+")
+_PG_DETAIL_LINE_RE = re.compile(r"(?im)((?:^|\\n)\s*(?:DETAIL|CONTEXT):\s*)[^\n\\]*")
+_PG_KEY_DETAIL_RE = re.compile(r"(?i)(Key\s*)\([^)]*\)=\([^)]*\)")
+_PG_FAILING_ROW_RE = re.compile(r"(?i)(Failing row contains\s*)\([^)]*\)")
+_PYDANTIC_INPUT_RE = re.compile(r"(input_value=).*?(?=,\s*input_type=|\])", re.DOTALL)
 SECRET_VALUE_RE = re.compile(
-    r"(Bearer\s+[A-Za-z0-9._\-]{16,}|sk-or-v1-[A-Za-z0-9]{12,}|-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+PRIVATE KEY-----)"
+    r"(Bearer\s+[A-Za-z0-9._\-]{12,}|"
+    r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|"
+    r"(?:AKIA|ASIA|AIDA|AROA)[0-9A-Z]{16}|"
+    r"sk-or-v1-[A-Za-z0-9]{10,}|"
+    r"sk-[A-Za-z0-9_\-]{20,}|"
+    r"gh[pousr]_[A-Za-z0-9]{20,}|"
+    r"xox[baprs]-[A-Za-z0-9\-]{10,}|"
+    r"-----BEGIN [A-Z ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z ]+PRIVATE KEY-----)"
 )
+_MAX_TEMPO_BYTES = 5 * 1024 * 1024
 _DISALLOWED_SQL_RE = re.compile(
     r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|VACUUM|REINDEX|CLUSTER|LOCK|CALL|DO)\b",
     re.IGNORECASE,
@@ -69,7 +96,14 @@ _TEXT_EXTS = {
 
 
 def scrub_text(text: str) -> str:
-    return SECRET_VALUE_RE.sub("[REDACTED]", text)
+    out = _DSN_PASSWORD_RE.sub(r"\1[REDACTED]\2", text)
+    out = _WEBHOOK_PATH_RE.sub(r"\1/[REDACTED]", out)
+    out = _URL_QUERY_IN_TEXT_RE.sub(r"\1?[REDACTED]", out)
+    out = _PG_DETAIL_LINE_RE.sub(r"\1[REDACTED]", out)
+    out = _PG_KEY_DETAIL_RE.sub(r"\1([REDACTED])=([REDACTED])", out)
+    out = _PG_FAILING_ROW_RE.sub(r"\1([REDACTED])", out)
+    out = _PYDANTIC_INPUT_RE.sub(r"\1[REDACTED]", out)
+    return SECRET_VALUE_RE.sub("[REDACTED]", out)
 
 
 def scrub_obj(obj: Any, key_hint: str = "") -> Any:
@@ -468,9 +502,473 @@ def read_sandbox_file(sandbox_id: str, rel_path: str, max_bytes: int = 120_000) 
     }
 
 
+# --- Unified W3C trace, structured log, and task investigation ---
+
+
+def normalize_trace_id(raw: str) -> str:
+    """Accept a 32-hex W3C trace_id, a full W3C traceparent, or an AWS X-Ray trace ID (1-8hex-24hex)."""
+    cleaned = raw.strip().lower()
+    if _TRACE_ID_RE.fullmatch(cleaned) and cleaned != "0" * 32:
+        return cleaned
+    m = _TRACEPARENT_RE.fullmatch(cleaned)
+    if m and m.group(1) != "0" * 32:
+        return m.group(1)
+    xm = _XRAY_TRACE_RE.fullmatch(cleaned)
+    if xm:
+        tid = xm.group(1) + xm.group(2)
+        if tid != "0" * 32:
+            return tid
+    raise ValueError(f"invalid trace_id / traceparent / X-Ray ID: {raw!r}")
+
+
+def _decode_otlp_id(val: Any) -> str:
+    if not val:
+        return ""
+    s = str(val).strip()
+    if re.fullmatch(r"[0-9a-fA-F]{16}|[0-9a-fA-F]{32}", s):
+        return s.lower()
+    try:
+        return base64.b64decode(s).hex()
+    except Exception:  # noqa: BLE001
+        return s
+
+
+def _otlp_attrs(items: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    if not isinstance(items, list):
+        return out
+    for it in items:
+        if not isinstance(it, dict) or "key" not in it:
+            continue
+        k = str(it["key"])
+        v = it.get("value")
+        if isinstance(v, dict):
+            for vt in ("stringValue", "intValue", "doubleValue", "boolValue"):
+                if vt in v:
+                    out[k] = v[vt]
+                    break
+            else:
+                out[k] = v
+        else:
+            out[k] = v
+    return scrub_obj(out)
+
+
+def _read_bounded_json(resp: Any, limit: int = _MAX_TEMPO_BYTES) -> Any:
+    raw = resp.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"Tempo response exceeded {limit} byte cap")
+    return json.loads(raw.decode("utf-8", errors="replace"))
+
+
+def fetch_tempo_trace(trace_id: str) -> tuple[bool, list[dict[str, Any]]]:
+    """Query local Grafana Tempo for OTLP spans matching ``trace_id``. Returns ``(available, spans)``."""
+    base = f"http://127.0.0.1:{OBS_PORT}"
+    try:
+        with urllib.request.urlopen(f"{base}/api/datasources", timeout=2) as r:
+            ds_list = _read_bounded_json(r, limit=1 * 1024 * 1024)
+    except (OSError, http.client.HTTPException, ValueError):
+        return False, []
+    tempo_uid = next(
+        (str(d.get("uid")) for d in (ds_list if isinstance(ds_list, list) else []) if isinstance(d, dict) and d.get("type") == "tempo"),
+        None,
+    )
+    if not tempo_uid:
+        return False, []
+    try:
+        url = f"{base}/api/datasources/proxy/uid/{tempo_uid}/api/traces/{trace_id}"
+        with urllib.request.urlopen(url, timeout=3) as r:
+            raw = _read_bounded_json(r, limit=_MAX_TEMPO_BYTES)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return True, []
+        return False, []
+    except (OSError, http.client.HTTPException, ValueError):
+        return False, []
+
+    spans: list[dict[str, Any]] = []
+    for batch in raw.get("batches") or []:
+        res_attrs = _otlp_attrs((batch.get("resource") or {}).get("attributes"))
+        svc = str(res_attrs.get("service.name") or "unknown")
+        for ss in batch.get("scopeSpans") or batch.get("instrumentationLibrarySpans") or []:
+            for sp in ss.get("spans") or []:
+                st_ns = int(sp.get("startTimeUnixNano") or 0)
+                en_ns = int(sp.get("endTimeUnixNano") or st_ns)
+                st_iso = (
+                    datetime.datetime.fromtimestamp(st_ns / 1e9, tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
+                    + "Z"
+                    if st_ns
+                    else ""
+                )
+                status = sp.get("status") or {}
+                spans.append(
+                    {
+                        "trace_id": _decode_otlp_id(sp.get("traceId")) or trace_id,
+                        "span_id": _decode_otlp_id(sp.get("spanId")),
+                        "parent_span_id": _decode_otlp_id(sp.get("parentSpanId")),
+                        "service": svc,
+                        "name": str(sp.get("name") or ""),
+                        "start_ts": st_iso,
+                        "duration_ms": round(max(0, en_ns - st_ns) / 1e6, 2),
+                        "status": str(status.get("code") or "UNSET"),
+                        "error_message": scrub_text(str(status.get("message") or "")) or None,
+                        "attributes": _otlp_attrs(sp.get("attributes")),
+                    }
+                )
+    spans.sort(key=lambda s: s["start_ts"])
+    return True, spans
+
+
+def query_logs(
+    *,
+    trace_id: str | None = None,
+    task_id: str | None = None,
+    service: str | None = None,
+    level: str | None = None,
+    event: str | None = None,
+    limit: int = 250,
+) -> list[dict[str, Any]]:
+    """Query unified structured JSON logs across all services in ``.conclave/logs/*.log``.
+
+    Streams line-by-line keeping only the latest ``limit`` matches in a bounded min-heap (O(limit) memory),
+    then returns them in chronological order.
+    """
+    norm_tid = normalize_trace_id(trace_id) if trace_id else None
+    norm_lvl = level.strip().upper() if level else None
+    cap = max(1, min(int(limit), 5000))
+    if not LOGS_DIR.exists():
+        return []
+    heap: list[tuple[str, int, dict[str, Any]]] = []
+    seq = 0
+    for log_file in sorted(LOGS_DIR.glob("*.log")):
+        if not log_file.is_file() or log_file.is_symlink():
+            continue
+        file_svc = log_file.stem
+        try:
+            with log_file.open("r", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    s = line.strip()
+                    if not s.startswith("{"):
+                        continue
+                    try:
+                        rec = json.loads(s)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(rec, dict):
+                        continue
+                    if norm_tid and str(rec.get("trace_id") or "").lower() != norm_tid:
+                        continue
+                    if task_id and task_id not in (rec.get("task_id"), rec.get("root_task_id")):
+                        continue
+                    rec_svc = str(rec.get("service") or file_svc)
+                    if service and service not in (rec_svc, file_svc):
+                        continue
+                    if norm_lvl and str(rec.get("level") or "").upper() != norm_lvl:
+                        continue
+                    if event and str(rec.get("event") or "") != event:
+                        continue
+                    rec.setdefault("service", rec_svc)
+                    ts_key = str(rec.get("ts") or "")
+                    entry = (ts_key, seq, scrub_obj(rec))
+                    seq += 1
+                    if len(heap) < cap:
+                        heapq.heappush(heap, entry)
+                    elif entry[:2] > heap[0][:2]:
+                        heapq.heapreplace(heap, entry)
+        except OSError:
+            continue
+    heap.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in heap]
+
+
+def _safe_db_query(
+    db_name: str, sql: str, params: tuple[Any, ...], errors: dict[str, str] | None = None, key: str = ""
+) -> list[dict[str, Any]]:
+    try:
+        return query_all(db_name, sql, params)
+    except (psycopg.Error, ValueError, OSError) as exc:
+        if errors is not None:
+            errors[key or db_name] = f"{type(exc).__name__}: {scrub_text(str(exc))[:200]}"
+        return []
+
+
+def query_db_by_trace_id(
+    trace_id: str, *, errors: dict[str, str] | None = None
+) -> dict[str, list[dict[str, Any]]]:
+    """Query correlated Postgres rows across Conclave databases for one W3C ``trace_id``."""
+    queries: list[tuple[str, str, str]] = [
+        (
+            "tasks",
+            "conclave_app",
+            (
+                "SELECT task_id, root_task_id, parent_task_id, space_id, epoch, agent_role, purpose, status, "
+                "requested_by, created_at, ended_at, trace_id FROM task WHERE trace_id = %s ORDER BY created_at ASC LIMIT 100"
+            ),
+        ),
+        (
+            "launches",
+            "conclave_app",
+            (
+                "SELECT launch_id, task_id, space_id, role, purpose, purpose_ref, status, attempts, error, created_at, trace_id "
+                "FROM agent_launch WHERE trace_id = %s ORDER BY created_at ASC LIMIT 100"
+            ),
+        ),
+        (
+            "approvals",
+            "conclave_app",
+            (
+                "SELECT approval_id, task_id, tool, status, approver, created_at, decided_at, trace_id "
+                "FROM approval WHERE trace_id = %s ORDER BY created_at ASC LIMIT 100"
+            ),
+        ),
+        (
+            "token_mints",
+            "conclave_app",
+            (
+                "SELECT jti, task_id, audience, tool, decision, reason, created_at, trace_id "
+                "FROM token_mint_log WHERE trace_id = %s ORDER BY created_at ASC LIMIT 200"
+            ),
+        ),
+        (
+            "sandbox_audit",
+            "conclave_app",
+            (
+                "SELECT event_id, space_id, task_id, root_task_id, session_id, sandbox_id, event_kind, occurred_at, trace_id "
+                "FROM sandbox_audit_event WHERE trace_id = %s ORDER BY occurred_at ASC LIMIT 200"
+            ),
+        ),
+        (
+            "domain_events",
+            "conclave_app",
+            (
+                "SELECT event_id, kind, space_id, actor, ref_id, bus_event_id, causation_id, created_at, trace_id "
+                "FROM domain_event WHERE trace_id = %s ORDER BY created_at ASC LIMIT 200"
+            ),
+        ),
+        (
+            "audit_events",
+            "conclave_app",
+            (
+                "SELECT seq, stream, record_id, op, txid::text AS txid, recorded_at, trace_id "
+                "FROM audit_event WHERE trace_id = %s ORDER BY seq ASC LIMIT 200"
+            ),
+        ),
+        (
+            "outbox",
+            "conclave_actions",
+            (
+                "SELECT outbox_id, approval_id, task_id, space_id, kind, status, attempts, error, created_at, sent_at, trace_id "
+                "FROM outbox WHERE trace_id = %s ORDER BY created_at ASC LIMIT 100"
+            ),
+        ),
+    ]
+    out: dict[str, list[dict[str, Any]]] = {}
+    for key, db_name, sql in queries:
+        rows = _safe_db_query(db_name, sql, (trace_id,), errors=errors, key=key)
+        if rows:
+            out[key] = rows
+    return out
+
+
+def investigate_trace(raw_trace_id: str, *, include_db: bool = True, log_limit: int = 500) -> dict[str, Any]:
+    """Assemble one unified causal timeline for a single W3C ``trace_id`` across spans, logs, DB, and harness."""
+    tid = normalize_trace_id(raw_trace_id)
+    tempo_ok, spans = fetch_tempo_trace(tid)
+    logs = query_logs(trace_id=tid, limit=log_limit)
+    db_errors: dict[str, str] = {}
+    db_rows = query_db_by_trace_id(tid, errors=db_errors) if include_db else {}
+
+    task_ids: set[str] = set()
+    services: set[str] = set()
+    for sp in spans:
+        services.add(sp["service"])
+        for k in ("conclave.task_id", "conclave.root_task_id"):
+            val = sp.get("attributes", {}).get(k)
+            if isinstance(val, str) and val:
+                task_ids.add(val)
+    for rec in logs:
+        if rec.get("service"):
+            services.add(str(rec["service"]))
+        for k in ("task_id", "root_task_id"):
+            val = rec.get(k)
+            if isinstance(val, str) and val:
+                task_ids.add(val)
+    for group in db_rows.values():
+        for r in group:
+            for k in ("task_id", "root_task_id"):
+                val = r.get(k)
+                if isinstance(val, str) and val:
+                    task_ids.add(val)
+
+    harness_summaries: dict[str, dict[str, Any]] = {}
+    for task_id in sorted(task_ids):
+        if _SANDBOX_ID_RE.fullmatch(task_id):
+            try:
+                harness_summaries[task_id] = summarize_harness(task_id)
+            except (FileNotFoundError, ValueError):
+                pass
+
+    timeline: list[dict[str, Any]] = []
+    for sp in spans:
+        timeline.append(
+            {
+                "ts": sp["start_ts"],
+                "source": "span",
+                "service": sp["service"],
+                "span_id": sp["span_id"],
+                "parent_span_id": sp["parent_span_id"],
+                "name": sp["name"],
+                "duration_ms": sp["duration_ms"],
+                "status": sp["status"],
+                **({"error": sp["error_message"]} if sp.get("error_message") else {}),
+            }
+        )
+    for rec in logs:
+        timeline.append(
+            {
+                "ts": rec.get("ts") or "",
+                "source": "log",
+                "service": rec.get("service") or "unknown",
+                "level": rec.get("level") or "INFO",
+                "span_id": rec.get("span_id"),
+                **({"event": rec["event"]} if rec.get("event") else {}),
+                "msg": rec.get("msg") or "",
+                **({"http": rec["http"]} if rec.get("http") else {}),
+                **({"error": rec["error"]} if rec.get("error") else {}),
+            }
+        )
+    for tbl, rows in db_rows.items():
+        for r in rows:
+            ts = r.get("recorded_at") or r.get("occurred_at") or r.get("created_at") or ""
+            timeline.append({"ts": str(ts), "source": f"db.{tbl}", "record": r})
+    timeline.sort(key=lambda item: str(item.get("ts") or ""))
+
+    error_count = sum(1 for rec in logs if str(rec.get("level", "")).upper() in ("ERROR", "CRITICAL")) + sum(
+        1 for sp in spans if "ERROR" in str(sp.get("status", "")).upper()
+    )
+    return {
+        "trace_id": tid,
+        "xray_trace_id": f"1-{tid[:8]}-{tid[8:]}",
+        "summary": {
+            "tempo_available": tempo_ok,
+            "services": sorted(services),
+            "span_count": len(spans),
+            "log_count": len(logs),
+            "error_count": error_count,
+            "task_ids": sorted(task_ids),
+            "db_counts": {k: len(v) for k, v in db_rows.items()},
+            **({"db_errors": db_errors} if db_errors else {}),
+        },
+        "timeline": timeline,
+        "spans": spans,
+        "logs": logs,
+        "database": db_rows,
+        "harness": harness_summaries,
+    }
+
+
+def investigate_task(task_id: str) -> dict[str, Any]:
+    """Resolve a ``task_id`` to its W3C ``trace_id``(s) and return full correlated diagnostics."""
+    rows = _safe_db_query(
+        "conclave_app",
+        "SELECT task_id, root_task_id, space_id, epoch, agent_role, purpose, status, trace_id, traceparent, created_at, ended_at "
+        "FROM task WHERE task_id = %s OR root_task_id = %s ORDER BY created_at ASC LIMIT 50",
+        (task_id, task_id),
+    )
+    task_logs = query_logs(task_id=task_id, limit=500)
+    trace_ids: list[str] = []
+    for r in rows:
+        tid = r.get("trace_id")
+        if tid and tid not in trace_ids:
+            trace_ids.append(str(tid))
+    for rec in task_logs:
+        tid = rec.get("trace_id")
+        if tid and tid not in trace_ids:
+            trace_ids.append(str(tid))
+    harness_info: dict[str, Any] | None = None
+    if _SANDBOX_ID_RE.fullmatch(task_id):
+        try:
+            harness_info = summarize_harness(task_id)
+        except (FileNotFoundError, ValueError):
+            harness_info = None
+    traces = [investigate_trace(tid) for tid in trace_ids[:5]]
+    return {
+        "task_id": task_id,
+        "trace_ids": trace_ids,
+        "tasks": rows,
+        "harness": harness_info,
+        "logs": task_logs,
+        "traces": traces,
+    }
+
+
+def render_trace_tree(report: dict[str, Any]) -> str:
+    """Format an ``investigate_trace`` report as a crisp, human- and AI-readable causal timeline."""
+    s = report["summary"]
+    lines = [
+        f"Trace:    {report['trace_id']}  (X-Ray: {report.get('xray_trace_id', '')})",
+        f"Services: {', '.join(s['services']) or '(none)'}",
+        f"Counts:   spans={s['span_count']} logs={s['log_count']} errors={s['error_count']} db={s['db_counts']}",
+    ]
+    if s["task_ids"]:
+        lines.append(f"Tasks:    {', '.join(s['task_ids'])}")
+    lines.append("")
+    lines.append("Timeline:")
+    for item in report["timeline"]:
+        ts = str(item.get("ts") or "")
+        t_short = ts[11:23] if len(ts) >= 23 else ts
+        src = item["source"]
+        if src == "span":
+            dur = f"{item.get('duration_ms', 0)}ms"
+            err = f" ERROR={item['error']}" if item.get("error") else ""
+            lines.append(f"  {t_short} [SPAN] {item['service']:<22} {item['name']} ({dur}) [{item['status']}]{err}")
+        elif src == "log":
+            ev = f" {item['event']}" if item.get("event") else ""
+            err = f" ERR={item['error'].get('type')}:{item['error'].get('message')}" if isinstance(item.get("error"), dict) else ""
+            lines.append(f"  {t_short} [{item['level'][:3]:<4}] {item['service']:<22}{ev} {item['msg']}{err}")
+        else:
+            rec = item.get("record") or {}
+            brief = " ".join(
+                f"{k}={v}"
+                for k, v in rec.items()
+                if k in ("stream", "record_id", "op", "task_id", "launch_id", "approval_id", "tool", "decision", "status", "event_kind", "outbox_id")
+                and v is not None
+            )
+            lines.append(f"  {t_short} [{src:<16}] {brief}")
+    if report.get("harness"):
+        lines.append("")
+        lines.append("Harness:")
+        for tid, h in report["harness"].items():
+            lines.append(
+                f"  {tid}: status={h['terminal_status']} turns={h['turns']} tools={h['tool_calls']} "
+                f"errors={h['tool_errors']} tokens={h['total_tokens']} cost=${h['total_cost']}"
+            )
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="conclave-obs", description="Local WORM audit, harness, sandbox & read-only SQL inspector")
+    ap = argparse.ArgumentParser(
+        prog="conclave-obs",
+        description="Unified W3C trace, structured log, WORM audit, harness, sandbox & read-only SQL inspector",
+    )
     sub = ap.add_subparsers(dest="group", required=True)
+
+    tr = sub.add_parser("trace", help="Investigate one W3C trace_id across spans, structured logs, DB & harness")
+    tr.add_argument("trace_id", help="32-hex W3C trace_id, full traceparent, or AWS X-Ray trace ID")
+    tr.add_argument("--format", choices=("json", "tree"), default="json")
+    tr.add_argument("--no-db", action="store_true", help="skip PostgreSQL lookup")
+
+    tk = sub.add_parser("task", help="Resolve a task_id to its W3C trace(s), logs, DB records, and harness stats")
+    tk.add_argument("task_id")
+    tk.add_argument("--format", choices=("json", "tree"), default="json")
+
+    lg = sub.add_parser("logs", help="Query structured JSON logs across all local Conclave services")
+    lg.add_argument("--trace-id", default=None)
+    lg.add_argument("--task-id", default=None)
+    lg.add_argument("--service", default=None)
+    lg.add_argument("--level", default=None)
+    lg.add_argument("--event", default=None)
+    lg.add_argument("--limit", type=int, default=200)
 
     au = sub.add_parser("audit", help="WORM audit chain verifier & bundle inspector")
     au_s = au.add_subparsers(dest="cmd", required=True)
@@ -502,6 +1000,31 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     try:
+        if args.group == "trace":
+            report = investigate_trace(args.trace_id, include_db=not args.no_db)
+            if args.format == "tree":
+                print(render_trace_tree(report))
+            else:
+                print(json.dumps(report, indent=2, allow_nan=False))
+            return 0
+        if args.group == "task":
+            report = investigate_task(args.task_id)
+            if args.format == "tree" and report["traces"]:
+                print("\n\n".join(render_trace_tree(t) for t in report["traces"]))
+            else:
+                print(json.dumps(report, indent=2, allow_nan=False))
+            return 0
+        if args.group == "logs":
+            out = query_logs(
+                trace_id=args.trace_id,
+                task_id=args.task_id,
+                service=args.service,
+                level=args.level,
+                event=args.event,
+                limit=args.limit,
+            )
+            print(json.dumps(out, indent=2, allow_nan=False))
+            return 0
         if args.group == "audit":
             out = (
                 verify_worm_chain()
