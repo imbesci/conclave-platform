@@ -70,7 +70,7 @@ flowchart TB
     Store1["store1-mcp (SQL + Forced RLS)"]
     Docs["docs-mcp (pgvector Markdown & PDFs + Page RLS)"]
     CRM["crm-mcp (Per-User ACL Notes)"]
-    Actions["actions-mcp + relay (Flow-Check + Multi-Stage Approvals)"]
+    Actions["actions-mcp + relay (Flow-Check + Multi-Stage Approvals, a Temporal workflow per email)"]
   end
 
   subgraph Sandbox["5. Isolated Sandbox Plane (ns: sandbox, sandboxes · conclave-sandbox)"]

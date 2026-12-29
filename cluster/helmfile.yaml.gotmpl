@@ -69,7 +69,7 @@ releases:
     namespace: data
     createNamespace: true
     chart: ../../conclave-data/deploy/helm/conclave-data
-    needs: [core/conclave-core]
+    needs: [core/conclave-core, temporal/temporal]
     values:
       - image: { repository: "{{ .Values.ecrRegistry }}/conclave-data", tag: {{ .Values | get "imageTags.data" .Values.imageTag | quote }} }
         aws: { region: {{ .Values.region | default "us-east-1" }} }
