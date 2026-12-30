@@ -75,7 +75,122 @@
     rippleTarget: null,
     autoRefresh: false,
     refreshTimer: null,
+    mobileFitMode: false,
   };
+
+  function isMobile() {
+    return window.matchMedia("(max-width: 900px)").matches;
+  }
+
+  function closeMobileOverlays() {
+    document.getElementById("sidebarDrawer")?.classList.remove("mobile-open");
+    document.getElementById("inspectorSheet")?.classList.remove("mobile-open");
+    document.getElementById("jumpShell")?.classList.remove("mobile-open");
+    const bd = document.getElementById("mobileBackdrop");
+    if (bd) bd.hidden = true;
+  }
+
+  function openMobileDrawer() {
+    closeMobileOverlays();
+    document.getElementById("sidebarDrawer")?.classList.add("mobile-open");
+    const bd = document.getElementById("mobileBackdrop");
+    if (bd) bd.hidden = false;
+  }
+
+  function openMobileSheet() {
+    if (!isMobile()) return;
+    closeMobileOverlays();
+    document.getElementById("inspectorSheet")?.classList.add("mobile-open");
+    const bd = document.getElementById("mobileBackdrop");
+    if (bd) bd.hidden = false;
+  }
+
+  function openMobileSearch() {
+    const shell = document.getElementById("jumpShell");
+    const isOpen = shell?.classList.contains("mobile-open");
+    closeMobileOverlays();
+    if (!isOpen && shell) {
+      shell.classList.add("mobile-open");
+      const bd = document.getElementById("mobileBackdrop");
+      if (bd) bd.hidden = false;
+      const inp = document.getElementById("jumpInput");
+      inp?.focus();
+      renderJumpDropdown(inp?.value || "");
+    }
+  }
+
+  function syncMobileChrome() {
+    const ctx = document.getElementById("mobileContextLabel");
+    if (ctx) {
+      if (state.activeSpace) {
+        ctx.textContent = `${state.activeSpace.name} (${state.activeSpace.rootTaskCount})`;
+      } else if (state.activeTask) {
+        ctx.textContent = `${state.activeTask.spaceName} · ${state.tasks.length} runs`;
+      } else {
+        ctx.textContent = `Runs (${state.tasks.length})`;
+      }
+    }
+
+    const dockPlay = document.getElementById("dockPlay");
+    const dockPlayIcon = document.getElementById("dockPlayIcon");
+    const dockPlayText = document.getElementById("dockPlayText");
+    const dockPrev = document.getElementById("dockPrev");
+    const dockNext = document.getElementById("dockNext");
+    const dockStep = document.getElementById("dockStepLabel");
+    const dockInsp = document.getElementById("dockInspect");
+    const dockInspLbl = document.getElementById("dockInspectLabel");
+    if (!dockPlay) return;
+
+    if (state.view !== "single" || !state.activeTask) {
+      dockPlay.disabled = true;
+      dockPrev.disabled = true;
+      dockNext.disabled = true;
+      dockPlayIcon.innerHTML = SVG_ICONS.play;
+      dockPlayText.textContent = "Drop";
+      dockStep.textContent = state.view === "compare" ? "A/B" : "Map";
+      dockInsp.classList.remove("has-err");
+      dockInspLbl.textContent = state.view === "compare" ? "Compare details" : "Density details";
+      return;
+    }
+
+    const rows = buildRows(state.activeTask, state.foldLoops);
+    const maxStep = rows.length;
+    const curStep = state.visibleStep === null ? maxStep : Math.min(state.visibleStep, maxStep);
+    dockPlay.disabled = maxStep === 0;
+    dockPrev.disabled = curStep <= 1;
+    dockNext.disabled = curStep >= maxStep;
+    dockPlayIcon.innerHTML = state.playing ? SVG_ICONS.pause : SVG_ICONS.play;
+    dockPlayText.textContent = state.playing ? "Pause" : "Drop";
+    dockStep.textContent = state.visibleStep === null ? "All" : `${curStep}/${maxStep}`;
+
+    const sel = state.selected || defaultSelection(rows);
+    if (sel?.type === "locked" && state.lanes[sel.lane]) {
+      dockInsp.classList.remove("has-err");
+      dockInspLbl.textContent = `Locked · ${state.lanes[sel.lane].name}`;
+    } else if (sel?.type === "unhit" && state.lanes[sel.lane]) {
+      dockInsp.classList.remove("has-err");
+      dockInspLbl.textContent = `Not taken · ${state.lanes[sel.lane].name}`;
+    } else if (rows[sel?.rowIdx]) {
+      const r = rows[sel.rowIdx];
+      const calls = sel.lane >= 0 && r.byLane.has(sel.lane) ? r.byLane.get(sel.lane) : r.turns.flatMap((t) => t.calls);
+      const errs = calls.filter((c) => c.isError).length;
+      const laneName = sel.lane >= 0 && state.lanes[sel.lane] ? state.lanes[sel.lane].name : "Reply";
+      dockInsp.classList.toggle("has-err", errs > 0);
+      dockInspLbl.textContent = `T${r.seqStart} · ${laneName}${errs ? ` (${errs} err)` : ""}`;
+    } else {
+      dockInsp.classList.remove("has-err");
+      dockInspLbl.textContent = "Inspect run";
+    }
+  }
+
+  function centerBoardOnLane(laneIdx) {
+    if (!isMobile() || state.mobileFitMode || laneIdx < 0) return;
+    const wrap = document.getElementById("boardWrap");
+    if (!wrap || wrap.scrollWidth <= wrap.clientWidth) return;
+    const ratio = (laneIdx + 0.5) / Math.max(1, state.lanes.length);
+    const target = ratio * wrap.scrollWidth - wrap.clientWidth / 2;
+    wrap.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
+  }
 
   // --- Formatting & Safety Helpers ---
   function esc(s) {
@@ -149,6 +264,8 @@
     document.documentElement.setAttribute("data-theme", theme);
     document.getElementById("btnTheme").innerHTML = theme === "light" ? SVG_ICONS.moon : SVG_ICONS.sun;
     document.getElementById("playIcon").innerHTML = SVG_ICONS.play;
+    const dpi = document.getElementById("dockPlayIcon");
+    if (dpi) dpi.innerHTML = SVG_ICONS.play;
   }
 
   function toggleTheme() {
@@ -264,7 +381,7 @@
   }
 
   async function openSpace(spaceId, opts = {}) {
-    const { keepActiveTask = false, silentUrl = false, openView = null } = opts;
+    const { keepActiveTask = false, silentUrl = false, openView = null, keepDrawerOpen = false } = opts;
     state.activeSpaceId = spaceId;
     state.sidebarNav = "runs";
     updateSidebarNavUI();
@@ -292,7 +409,7 @@
       if (!keepActiveTask) {
         const firstWithHarness = state.tasks.find((t) => t.hasHarness) || state.tasks[0];
         if (firstWithHarness) {
-          await openTask(firstWithHarness.taskId);
+          await openTask(firstWithHarness.taskId, { keepDrawerOpen });
         } else {
           state.activeTaskId = null;
           state.activeTask = null;
@@ -321,7 +438,8 @@
     await loadTasks(false);
   }
 
-  async function openTask(taskId) {
+  async function openTask(taskId, opts = {}) {
+    const { keepDrawerOpen = false } = opts;
     stopAnim();
     state.view = "single";
     state.activeTaskId = taskId;
@@ -343,6 +461,8 @@
       renderLegend();
       renderBoard();
       renderInspector();
+      syncMobileChrome();
+      if (isMobile() && !keepDrawerOpen) closeMobileOverlays();
       if (state.inspectorTab === "logs") void loadLogsForActive();
     } catch (err) {
       document.getElementById("summaryCard").innerHTML = `<div class="error-banner">${esc(err.message)}</div>`;
@@ -366,6 +486,8 @@
       renderLegend();
       renderBoard();
       renderInspector();
+      syncMobileChrome();
+      if (isMobile()) closeMobileOverlays();
     } catch (err) {
       document.getElementById("summaryCard").innerHTML = `<div class="error-banner">${esc(err.message)}</div>`;
     }
@@ -397,6 +519,8 @@
       renderLegend();
       renderBoard();
       renderInspector();
+      syncMobileChrome();
+      if (isMobile()) closeMobileOverlays();
     } catch (err) {
       document.getElementById("summaryCard").innerHTML = `<div class="error-banner">${esc(err.message)}</div>`;
     }
@@ -590,7 +714,7 @@
         })
         .join("");
       el.querySelectorAll(".space-row").forEach((row) => {
-        row.addEventListener("click", () => void openSpace(row.dataset.sid));
+        row.addEventListener("click", () => void openSpace(row.dataset.sid, { keepDrawerOpen: true }));
       });
       return;
     }
@@ -659,7 +783,7 @@
   }
 
   function updateModeButtons() {
-    document.querySelectorAll("#modeSwitch .seg").forEach((btn) => {
+    document.querySelectorAll("#modeSwitch .seg, #mobileModeSwitch .seg").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.view === state.view);
     });
   }
@@ -745,7 +869,7 @@
           ${taintBadges}
         </div>
       </div>
-      <p class="prompt-line">${task.prompt ? `<strong>Instruction:</strong> "${esc(task.prompt)}"` : `<strong>Purpose:</strong> ${esc(task.purpose)} (${esc(task.agentRole)})`}</p>
+      <p class="prompt-line" id="promptLine" title="Tap to expand">${task.prompt ? `<strong>Instruction:</strong> "${esc(task.prompt)}"` : `<strong>Purpose:</strong> ${esc(task.purpose)} (${esc(task.agentRole)})`}</p>
       <div class="kpis">
         <div class="kpi"><span class="kpi-label">Turns</span><span class="kpi-val">${(task.turns || []).length}</span></div>
         <div class="kpi"><span class="kpi-label">Tool Calls</span><span class="kpi-val">${task.totalCalls}</span></div>
@@ -767,8 +891,16 @@
     }
     const spaceBtn = document.getElementById("openTaskSpace");
     if (spaceBtn && task.spaceId) {
-      spaceBtn.addEventListener("click", () => void openSpace(task.spaceId, { keepActiveTask: true }));
+      spaceBtn.addEventListener("click", () => {
+        void openSpace(task.spaceId, { keepActiveTask: true });
+        if (isMobile()) openMobileDrawer();
+      });
     }
+    const promptEl = document.getElementById("promptLine");
+    if (promptEl) {
+      promptEl.addEventListener("click", () => promptEl.classList.toggle("expanded"));
+    }
+    syncMobileChrome();
   }
 
   function renderLegend() {
@@ -1121,6 +1253,7 @@
           const rad = Math.min(13.5, 8.5 + Math.log2(callCount + 1) * 2.0);
 
           svg += `<g class="peg-hit" data-action="peg" data-row="${i}" data-lane="${c}">`;
+          svg += `<circle cx="${cx}" cy="${y}" r="16" fill="transparent" />`;
           if (isSelected) svg += `<circle cx="${cx}" cy="${y}" r="${rad + 5.5}" fill="none" stroke="var(--ring)" stroke-width="2" />`;
           if (state.rippleTarget && state.rippleTarget.rowIdx === i && state.rippleTarget.lane === c) {
             svg += `<circle class="puck-ripple" cx="${cx}" cy="${y}" r="9" fill="none" stroke="${roleColor}" />`;
@@ -1148,13 +1281,13 @@
           svg += `</g>`;
         } else if (isLocked) {
           svg += `<g class="peg-locked" data-action="locked" data-row="${i}" data-lane="${c}" opacity="${active ? 0.78 : 0.28}">`;
-          svg += `<circle cx="${cx}" cy="${y}" r="6.5" fill="transparent" />`;
+          svg += `<circle cx="${cx}" cy="${y}" r="13" fill="transparent" />`;
           svg += `<line x1="${cx - 2.6}" y1="${y - 2.6}" x2="${cx + 2.6}" y2="${y + 2.6}" stroke="var(--warning)" stroke-width="1.4" stroke-linecap="round" />`;
           svg += `<line x1="${cx + 2.6}" y1="${y - 2.6}" x2="${cx - 2.6}" y2="${y + 2.6}" stroke="var(--warning)" stroke-width="1.4" stroke-linecap="round" />`;
           svg += `</g>`;
         } else {
           svg += `<g class="peg-unhit" data-action="unhit" data-row="${i}" data-lane="${c}" opacity="${active ? 1 : 0.32}">`;
-          svg += `<circle cx="${cx}" cy="${y}" r="7.5" fill="transparent" />`;
+          svg += `<circle cx="${cx}" cy="${y}" r="12" fill="transparent" />`;
           svg += `<circle class="dot-core" cx="${cx}" cy="${y}" r="${isSelected ? 4.8 : 2.7}" fill="${isSelected ? "var(--ring)" : "var(--muted)"}" fill-opacity="${isSelected ? 0.92 : 0.32}" />`;
           svg += `</g>`;
         }
@@ -1229,6 +1362,8 @@
         state.selected = { type: "peg", rowIdx: rIdx, lane: lIdx };
         renderBoard();
         renderInspector();
+        syncMobileChrome();
+        openMobileSheet();
       });
     });
 
@@ -1249,6 +1384,8 @@
         state.selected = { type: "unhit", rowIdx: rIdx, lane: lIdx };
         renderBoard();
         renderInspector();
+        syncMobileChrome();
+        openMobileSheet();
       });
     });
 
@@ -1269,6 +1406,8 @@
         state.selected = { type: "locked", rowIdx: rIdx, lane: lIdx };
         renderBoard();
         renderInspector();
+        syncMobileChrome();
+        openMobileSheet();
       });
     });
 
@@ -1279,6 +1418,8 @@
           state.selected = { type: "locked", rowIdx: 0, lane };
           renderBoard();
           renderInspector();
+          syncMobileChrome();
+          openMobileSheet();
         }
       });
     });
@@ -1290,8 +1431,11 @@
         state.selected = { type: "peg", rowIdx, lane: r?.lanesHit[0] ?? -1 };
         renderBoard();
         renderInspector();
+        syncMobileChrome();
+        openMobileSheet();
       });
     });
+    syncMobileChrome();
   }
 
   // --- Compare 2x Board ---
@@ -1419,8 +1563,11 @@
         const rows = tag === "A" ? rowsA : rowsB;
         state.selected = { type: "compare_peg", tag, task: t, row: rows[Number(el.dataset.row)], lane: Number(el.dataset.lane) };
         renderInspector();
+        syncMobileChrome();
+        openMobileSheet();
       });
     });
+    syncMobileChrome();
   }
 
   // --- Galton Density Board ---
@@ -1527,8 +1674,11 @@
         const lane = Number(el.dataset.lane);
         state.selected = { type: "galton_cell", band, bandName: g.bands[band], lane, cell: g.cells[band][lane] };
         renderInspector();
+        syncMobileChrome();
+        openMobileSheet();
       });
     });
+    syncMobileChrome();
   }
 
   function renderBoard() {
@@ -1861,6 +2011,8 @@
       state.selected = { type: "peg", rowIdx: state.visibleStep - 1, lane };
       renderBoard();
       renderInspector();
+      syncMobileChrome();
+      centerBoardOnLane(lane);
 
       if (state.visibleStep >= rows.length) {
         state.playing = false;
@@ -1868,6 +2020,7 @@
           state.rippleTarget = null;
           state.visibleStep = null;
           renderBoard();
+          syncMobileChrome();
         }, 650);
         return;
       }
@@ -1890,6 +2043,8 @@
     state.selected = { type: "peg", rowIdx: state.visibleStep - 1, lane: r?.lanesHit[0] ?? -1 };
     renderBoard();
     renderInspector();
+    syncMobileChrome();
+    centerBoardOnLane(r?.lanesHit[0] ?? -1);
   }
 
   // --- Event Wiring & Keyboard Shortcuts ---
@@ -1939,7 +2094,7 @@
       });
     });
 
-    document.querySelectorAll("#modeSwitch .seg").forEach((btn) => {
+    document.querySelectorAll("#modeSwitch .seg, #mobileModeSwitch .seg").forEach((btn) => {
       btn.addEventListener("click", () => {
         const v = btn.dataset.view;
         if (v === "single") {
@@ -2000,6 +2155,31 @@
       state.playSpeedMs = state.playSpeedMs === 480 ? 200 : 480;
       document.getElementById("btnSpeed").textContent = state.playSpeedMs === 200 ? "2×" : "1×";
     });
+
+    // Mobile drawer, search overlay, zoom toggle, bottom sheet & thumb dock
+    document.getElementById("btnMobileMenu")?.addEventListener("click", openMobileDrawer);
+    document.getElementById("btnMobileContext")?.addEventListener("click", openMobileDrawer);
+    document.getElementById("btnCloseDrawer")?.addEventListener("click", closeMobileOverlays);
+    document.getElementById("btnCloseSheet")?.addEventListener("click", closeMobileOverlays);
+    document.getElementById("sheetHandle")?.addEventListener("click", closeMobileOverlays);
+    document.getElementById("mobileBackdrop")?.addEventListener("click", closeMobileOverlays);
+    document.getElementById("btnMobileSearch")?.addEventListener("click", openMobileSearch);
+
+    document.getElementById("btnBoardZoom")?.addEventListener("click", () => {
+      state.mobileFitMode = !state.mobileFitMode;
+      const wrap = document.getElementById("boardWrap");
+      wrap?.classList.toggle("fit-mode", state.mobileFitMode);
+      const btn = document.getElementById("btnBoardZoom");
+      if (btn) {
+        btn.textContent = state.mobileFitMode ? "Zoom 1:1" : "Fit";
+        btn.classList.toggle("toggled", state.mobileFitMode);
+      }
+    });
+
+    document.getElementById("dockPlay")?.addEventListener("click", playDrop);
+    document.getElementById("dockPrev")?.addEventListener("click", () => stepTurn(-1));
+    document.getElementById("dockNext")?.addEventListener("click", () => stepTurn(1));
+    document.getElementById("dockInspect")?.addEventListener("click", openMobileSheet);
 
     document.getElementById("btnRefresh").addEventListener("click", () => {
       void loadSpaces();

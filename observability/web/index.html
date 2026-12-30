@@ -2,32 +2,40 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#080a0f" />
   <title>Conclave · Agent Plinko Observatory</title>
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand" id="brandHome" title="Reset to all spaces">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-          <circle cx="12" cy="4.5" r="2.2" fill="currentColor" />
-          <circle cx="7.5" cy="11.5" r="1.5" fill="currentColor" opacity="0.45" />
-          <circle cx="16.5" cy="11.5" r="1.5" fill="currentColor" opacity="0.45" />
-          <circle cx="12" cy="11.5" r="2.1" fill="currentColor" />
-          <circle cx="6" cy="18.5" r="1.4" fill="currentColor" opacity="0.35" />
-          <circle cx="12" cy="18.5" r="1.4" fill="currentColor" opacity="0.35" />
-          <circle cx="18" cy="18.5" r="2.2" fill="#10b981" />
-          <path d="M12 6.7 L12 9.4 M13.4 13.1 L16.7 16.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+    <div class="topbar-left">
+      <button class="icon-btn mobile-only" id="btnMobileMenu" title="Browse Runs & Spaces" aria-label="Open Runs & Spaces">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h9" />
         </svg>
-      </div>
-      <div class="brand-copy">
-        <span class="brand-name">Conclave</span>
-        <span class="brand-sub">Agent Plinko</span>
+      </button>
+      <div class="brand" id="brandHome" title="Reset to all spaces">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+            <circle cx="12" cy="4.5" r="2.2" fill="currentColor" />
+            <circle cx="7.5" cy="11.5" r="1.5" fill="currentColor" opacity="0.45" />
+            <circle cx="16.5" cy="11.5" r="1.5" fill="currentColor" opacity="0.45" />
+            <circle cx="12" cy="11.5" r="2.1" fill="currentColor" />
+            <circle cx="6" cy="18.5" r="1.4" fill="currentColor" opacity="0.35" />
+            <circle cx="12" cy="18.5" r="1.4" fill="currentColor" opacity="0.35" />
+            <circle cx="18" cy="18.5" r="2.2" fill="#10b981" />
+            <path d="M12 6.7 L12 9.4 M13.4 13.1 L16.7 16.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <span class="brand-name">Conclave</span>
+          <span class="brand-sub">Agent Plinko</span>
+        </div>
       </div>
     </div>
 
-    <div class="jump-shell">
+    <div class="jump-shell" id="jumpShell">
       <form class="jump-form" id="jumpForm" autocomplete="off">
         <span class="jump-icon" aria-hidden="true">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
@@ -39,7 +47,7 @@
           id="jumpInput"
           class="jump-input"
           type="text"
-          placeholder="Jump to space (ps_…, sp_…) or task (t_…), or paste a room URL"
+          placeholder="Jump to space (ps_…) or task (t_…)"
           spellcheck="false"
         />
         <kbd class="jump-kbd">/</kbd>
@@ -48,11 +56,17 @@
     </div>
 
     <div class="topbar-actions">
-      <div class="mode-switch" id="modeSwitch" role="tablist">
+      <div class="mode-switch desktop-modes" id="modeSwitch" role="tablist">
         <button class="seg active" data-view="single" role="tab">Single Run</button>
         <button class="seg" data-view="compare" role="tab">Compare</button>
         <button class="seg" data-view="galton" role="tab">Galton Map</button>
       </div>
+      <button class="icon-btn mobile-only" id="btnMobileSearch" title="Jump to space or task" aria-label="Search">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="9" cy="9" r="5.8" />
+          <path d="M13.5 13.5 L17 17" />
+        </svg>
+      </button>
       <button class="icon-pill" id="btnAutoRefresh" title="Auto-refresh live runs every 4s">
         <span class="live-dot"></span>
         <span id="liveLabel">Live</span>
@@ -67,9 +81,32 @@
     </div>
   </header>
 
+  <!-- Mobile compact sub-bar: Runs/Spaces trigger + Mode switcher -->
+  <div class="mobile-subbar mobile-only">
+    <button class="mobile-context-btn" id="btnMobileContext">
+      <span class="mc-dot"></span>
+      <span class="mc-label" id="mobileContextLabel">Runs &amp; Spaces</span>
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+    </button>
+    <div class="mode-switch mobile-modes" id="mobileModeSwitch" role="tablist">
+      <button class="seg active" data-view="single" role="tab">Run</button>
+      <button class="seg" data-view="compare" role="tab">Compare</button>
+      <button class="seg" data-view="galton" role="tab">Galton</button>
+    </div>
+  </div>
+
+  <!-- Backdrop for mobile drawer / inspector sheet -->
+  <div class="mobile-backdrop" id="mobileBackdrop" hidden></div>
+
   <main class="shell">
-    <!-- Left Sidebar: Spaces & Runs Explorer -->
-    <aside class="sidebar">
+    <!-- Left Sidebar (Slide-over drawer on mobile) -->
+    <aside class="sidebar" id="sidebarDrawer">
+      <div class="drawer-header mobile-only">
+        <span class="drawer-title">Browse Runs &amp; Spaces</span>
+        <button class="icon-btn" id="btnCloseDrawer" aria-label="Close drawer">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
       <div class="sidebar-top">
         <div class="nav-tabs" id="sidebarNav">
           <button class="nav-tab active" data-nav="runs">
@@ -145,6 +182,7 @@
             <button class="btn" id="btnAll" title="Show complete trajectory">Full Path</button>
             <button class="btn toggled" id="btnFold" title="Collapse consecutive turns in the same lane (F)">Fold Loops</button>
             <button class="btn mono-btn" id="btnSpeed" title="Toggle animation speed">1×</button>
+            <button class="btn mobile-only" id="btnBoardZoom" title="Toggle zoomed pan vs full overview">Fit</button>
           </div>
           <div class="ctrl-right legend" id="legend"></div>
         </div>
@@ -157,15 +195,20 @@
         </div>
 
         <div class="board-footer">
-          <span class="hint-text">Click any peg, unhit dot, or locked column to inspect · Hover for quick preview</span>
-          <span class="kbd-hints"><kbd>Space</kbd> Drop &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Step &nbsp; <kbd>F</kbd> Fold &nbsp; <kbd>/</kbd> Jump</span>
+          <span class="hint-text desktop-only">Click any peg, unhit dot, or locked column to inspect · Hover for quick preview</span>
+          <span class="hint-text mobile-only">Swipe board to pan · Tap any peg to open inspector</span>
+          <span class="kbd-hints desktop-only"><kbd>Space</kbd> Drop &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Step &nbsp; <kbd>F</kbd> Fold &nbsp; <kbd>/</kbd> Jump</span>
         </div>
       </div>
     </section>
 
-    <!-- Right Inspector: Peg Details, Counterfactuals & Logs -->
-    <aside class="inspector-col">
+    <!-- Right Inspector (Bottom sheet on mobile) -->
+    <aside class="inspector-col" id="inspectorSheet">
       <div class="surface inspector-card">
+        <div class="sheet-handle-bar mobile-only" id="sheetHandle">
+          <span class="sheet-grabber"></span>
+          <button class="sheet-close" id="btnCloseSheet" aria-label="Close inspector">Done</button>
+        </div>
         <div class="inspector-tabs">
           <button class="itabs-btn active" data-itab="peg">Inspector</button>
           <button class="itabs-btn" data-itab="logs">Service Logs <span class="tab-count" id="logCountBadge"></span></button>
@@ -176,6 +219,27 @@
       </div>
     </aside>
   </main>
+
+  <!-- Mobile Sticky Bottom Thumb Bar (play & inspect one-handed) -->
+  <nav class="mobile-dock mobile-only" id="mobileDock" aria-label="Mobile playback controls">
+    <button class="dock-play" id="dockPlay" aria-label="Drop puck">
+      <span id="dockPlayIcon"></span>
+      <span id="dockPlayText">Drop</span>
+    </button>
+    <div class="dock-stepper">
+      <button class="dock-step-btn" id="dockPrev" aria-label="Previous turn">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8 10 12.5"/></svg>
+      </button>
+      <span class="dock-step-lbl" id="dockStepLabel">All</span>
+      <button class="dock-step-btn" id="dockNext" aria-label="Next turn">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+      </button>
+    </div>
+    <button class="dock-inspect" id="dockInspect">
+      <span class="dock-inspect-text" id="dockInspectLabel">Inspect peg</span>
+      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10l4-4 4 4"/></svg>
+    </button>
+  </nav>
 
   <script src="/assets/app.js"></script>
 </body>
