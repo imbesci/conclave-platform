@@ -55,9 +55,11 @@ BASE_ENV = {
     "HOST": "127.0.0.1",  # sign-in is by name only here, so nothing listens beyond this machine
     "CONCLAVE_LOG_FORMAT": os.environ.get("CONCLAVE_LOG_FORMAT", "json"),
     "CONCLAVE_SERVICE_AUTH": "static",
+    "CONCLAVE_SERVICE_TOKEN": os.environ.get("CONCLAVE_SERVICE_TOKEN", "local-dev-stack-token"),
     "CONCLAVE_APP_DB_URL": f"{PG}/conclave_app",
     "CONCLAVE_BROKER_KEY_FILE": str(STATE / "broker-es256.pem"),
     "CONCLAVE_SESSION_URL": "http://localhost:8101",
+    "CONCLAVE_EDGE_URL": EDGE_URL,
     "CONCLAVE_POLICY_URL": "http://localhost:8102",
     "CONCLAVE_BROKER_URL": "http://localhost:8103",
     "CONCLAVE_BROKER_JWKS_URL": "http://localhost:8103/.well-known/jwks.json",
