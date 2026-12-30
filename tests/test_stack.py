@@ -103,3 +103,17 @@ def test_agents_run_on_the_node_the_image_runs(stack, tmp_path, monkeypatch):
     assert stack.node_bin() == str(tmp_path / "node22" / "node")
     assert stack.env()["PATH"].split(":")[0] == str(tmp_path / "node22"), "services find this Node first"
     stack.node_bin.cache_clear()
+
+
+def test_obs_ui_loads_stack_env_when_unset(stack, tmp_path, monkeypatch):
+    monkeypatch.delenv("CONCLAVE_OBS_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("CONCLAVE_OBS_TOKEN", raising=False)
+    (tmp_path / "stack.env").write_text(
+        'export CONCLAVE_OBS_ALLOWED_HOSTS=demo.ts.net\nexport CONCLAVE_OBS_TOKEN="tok-123"\n'
+    )
+    loaded = stack._load_stack_env(("CONCLAVE_OBS_ALLOWED_HOSTS", "CONCLAVE_OBS_TOKEN"))
+    assert loaded == {"CONCLAVE_OBS_ALLOWED_HOSTS": "demo.ts.net", "CONCLAVE_OBS_TOKEN": "tok-123"}
+
+    monkeypatch.setenv("CONCLAVE_OBS_TOKEN", "from-env")
+    loaded2 = stack._load_stack_env(("CONCLAVE_OBS_ALLOWED_HOSTS", "CONCLAVE_OBS_TOKEN"))
+    assert loaded2 == {"CONCLAVE_OBS_ALLOWED_HOSTS": "demo.ts.net"}

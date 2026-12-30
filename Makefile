@@ -3,7 +3,7 @@
 TF ?= terraform
 AGENT_SANDBOX_VERSION ?= v1.0.11
 
-.PHONY: up up-e2e seed down status obs-up obs-down obs-status e2e test test-all tf-init tf-plan tf-apply agent-sandbox secrets cluster
+.PHONY: up up-e2e seed down status obs-up obs-down obs-status obs-ui-up obs-ui-down obs-ui-status e2e test test-all tf-init tf-plan tf-apply agent-sandbox secrets cluster
 
 up:
 	python3 local/stack.py up
@@ -30,6 +30,15 @@ obs-down:
 
 obs-status:
 	python3 local/stack.py obs-status
+
+obs-ui-up:
+	python3 local/stack.py obs-ui-up
+
+obs-ui-down:
+	python3 local/stack.py obs-ui-down
+
+obs-ui-status:
+	python3 local/stack.py obs-ui-status
 
 e2e:
 	uv run pytest e2e

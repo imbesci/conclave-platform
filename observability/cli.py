@@ -998,8 +998,17 @@ def main(argv: list[str] | None = None) -> int:
     sq.add_argument("query")
     sq.add_argument("--max-rows", type=int, default=250)
 
+    sv = sub.add_parser("serve", help="Run the local Agent Plinko observability web UI on its own port")
+    sv.add_argument("--host", default=os.environ.get("CONCLAVE_OBS_UI_HOST", "127.0.0.1"))
+    sv.add_argument("--port", type=int, default=int(os.environ.get("CONCLAVE_OBS_UI_PORT", "8095")))
+
     args = ap.parse_args(argv)
     try:
+        if args.group == "serve":
+            from observability.server import serve
+
+            serve(host=args.host, port=args.port)
+            return 0
         if args.group == "trace":
             report = investigate_trace(args.trace_id, include_db=not args.no_db)
             if args.format == "tree":
