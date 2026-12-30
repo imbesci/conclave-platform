@@ -4,7 +4,15 @@
 # All Conclave SDKs generate W3C trace IDs with a 32-bit Unix epoch prefix, making them valid W3C Trace Context AND
 # natively accepted by AWS X-Ray PutTraceSegments.
 mode: deployment
+replicaCount: 2
 fullnameOverride: otel-collector # every chart sends to http://otel-collector.observability:4318
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
 serviceAccount:
   create: true
   name: otel-collector
@@ -21,7 +29,10 @@ config:
       check_interval: 1s
       limit_percentage: 75
       spike_limit_percentage: 25
-    batch: {}
+    batch:
+      send_batch_size: 512
+      send_batch_max_size: 1024
+      timeout: 2s
     redaction:
       allow_all_keys: true
       blocked_key_patterns:

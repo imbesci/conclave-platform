@@ -15,13 +15,34 @@ resource "aws_db_subnet_group" "main" {
   subnet_ids = aws_subnet.private[*].id
 }
 
-# Refuse any connection without TLS. Aurora 16 accepts them by default.
+# Refuse any connection without TLS, tune planner for Aurora NVMe/SSD storage, and surface slow queries.
 resource "aws_rds_cluster_parameter_group" "db" {
   name   = "${local.name}-postgresql16"
   family = "aurora-postgresql16"
   parameter {
     name  = "rds.force_ssl"
     value = "1"
+  }
+  parameter {
+    name  = "random_page_cost"
+    value = "1.1"
+  }
+  parameter {
+    name  = "effective_io_concurrency"
+    value = "200"
+  }
+  parameter {
+    name  = "log_min_duration_statement"
+    value = "250"
+  }
+  # Never log bind parameters (which can carry labeled message bodies, summaries, or store content) into RDS logs.
+  parameter {
+    name  = "log_parameter_max_length"
+    value = "0"
+  }
+  parameter {
+    name  = "log_parameter_max_length_on_error"
+    value = "0"
   }
 }
 
@@ -48,8 +69,14 @@ resource "aws_rds_cluster" "db" {
   final_snapshot_identifier           = var.disposable ? null : "${local.name}-${each.key}-final"
   copy_tags_to_snapshot               = true
   serverlessv2_scaling_configuration {
-    min_capacity = 0.5
-    max_capacity = 16
+    min_capacity = var.disposable ? 0.5 : var.rds_min_capacity
+    max_capacity = var.rds_max_capacity
+  }
+  lifecycle {
+    precondition {
+      condition     = (var.disposable ? 0.5 : var.rds_min_capacity) <= var.rds_max_capacity
+      error_message = "Effective Aurora Serverless v2 min_capacity must be <= rds_max_capacity."
+    }
   }
 }
 

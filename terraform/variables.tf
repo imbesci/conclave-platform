@@ -75,6 +75,26 @@ variable "rds_deletion_protection" {
   default     = true
 }
 
+variable "rds_min_capacity" {
+  description = "Minimum Aurora Serverless v2 ACUs for production clusters (avoids 0.5-ACU cold scale-up stalls; disposable envs stay at 0.5)"
+  type        = number
+  default     = 2.0
+  validation {
+    condition     = var.rds_min_capacity >= 0.5 && var.rds_min_capacity <= 128
+    error_message = "rds_min_capacity must be between 0.5 and 128 ACU."
+  }
+}
+
+variable "rds_max_capacity" {
+  description = "Maximum Aurora Serverless v2 ACUs per cluster"
+  type        = number
+  default     = 16.0
+  validation {
+    condition     = var.rds_max_capacity >= 1 && var.rds_max_capacity <= 128
+    error_message = "rds_max_capacity must be between 1 and 128 ACU."
+  }
+}
+
 variable "audit_object_lock_mode" {
   description = "S3 Object Lock retention mode for the audit bucket: COMPLIANCE (production, undeletable) or GOVERNANCE (disposable test environments)"
   type        = string
