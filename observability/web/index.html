@@ -81,7 +81,6 @@
     </div>
   </header>
 
-  <!-- Mobile compact sub-bar: Runs/Spaces trigger + Mode switcher -->
   <div class="mobile-subbar mobile-only">
     <button class="mobile-context-btn" id="btnMobileContext">
       <span class="mc-dot"></span>
@@ -95,11 +94,9 @@
     </div>
   </div>
 
-  <!-- Backdrop for mobile drawer / inspector sheet -->
   <div class="mobile-backdrop" id="mobileBackdrop" hidden></div>
 
   <main class="shell">
-    <!-- Left Sidebar (Slide-over drawer on mobile) -->
     <aside class="sidebar" id="sidebarDrawer">
       <div class="drawer-header mobile-only">
         <span class="drawer-title">Browse Runs &amp; Spaces</span>
@@ -157,7 +154,6 @@
       </div>
     </aside>
 
-    <!-- Center Stage: Task Context + Interactive Plinko Pegboard -->
     <section class="stage">
       <div class="surface summary-card" id="summaryCard">
         <div class="empty-state">Select a run or space to inspect its decision path.</div>
@@ -202,7 +198,6 @@
       </div>
     </section>
 
-    <!-- Right Inspector (Bottom sheet on mobile) -->
     <aside class="inspector-col" id="inspectorSheet">
       <div class="surface inspector-card">
         <div class="sheet-handle-bar mobile-only" id="sheetHandle">
@@ -220,7 +215,6 @@
     </aside>
   </main>
 
-  <!-- Mobile Sticky Bottom Thumb Bar (play & inspect one-handed) -->
   <nav class="mobile-dock mobile-only" id="mobileDock" aria-label="Mobile playback controls">
     <button class="dock-play" id="dockPlay" aria-label="Drop puck">
       <span id="dockPlayIcon"></span>

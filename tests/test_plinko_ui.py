@@ -22,7 +22,9 @@ def _sample_harness(path, *, with_subagent: bool = True):
                     "value": {
                         "conversationId": 1,
                         "kind": "pi.user",
-                        "model": [{"content": "Check Northwind exposure with Bearer secret_tok_12345678901234"}],
+                        "model": [
+                            {"content": "Check Northwind exposure with Bearer secret_tok_12345678901234"}
+                        ],
                     },
                 }
             ],
@@ -38,11 +40,27 @@ def _sample_harness(path, *, with_subagent: bool = True):
                         "model": [
                             {
                                 "model": "test-model",
-                                "usage": {"input": 500, "output": 100, "cacheRead": 200, "totalTokens": 800, "cost": {"total": 0.02}},
+                                "usage": {
+                                    "input": 500,
+                                    "output": 100,
+                                    "cacheRead": 200,
+                                    "totalTokens": 800,
+                                    "cost": {"total": 0.02},
+                                },
                                 "content": [
                                     {"type": "thinking", "thinking": "Inspecting warehouse and docs"},
-                                    {"type": "toolCall", "id": "tc_1", "name": "store1__query", "arguments": {"kind": "exposure"}},
-                                    {"type": "toolCall", "id": "tc_2", "name": "docs__search", "arguments": {"q": "Northwind"}},
+                                    {
+                                        "type": "toolCall",
+                                        "id": "tc_1",
+                                        "name": "store1__query",
+                                        "arguments": {"kind": "exposure"},
+                                    },
+                                    {
+                                        "type": "toolCall",
+                                        "id": "tc_2",
+                                        "name": "docs__search",
+                                        "arguments": {"q": "Northwind"},
+                                    },
                                 ],
                             }
                         ],
@@ -53,7 +71,13 @@ def _sample_harness(path, *, with_subagent: bool = True):
                     "value": {
                         "conversationId": 1,
                         "kind": "pi.tool-result",
-                        "model": [{"toolCallId": "tc_1", "isError": True, "content": [{"type": "text", "text": "invalid group_by"}]}],
+                        "model": [
+                            {
+                                "toolCallId": "tc_1",
+                                "isError": True,
+                                "content": [{"type": "text", "text": "invalid group_by"}],
+                            }
+                        ],
                     },
                 },
                 {
@@ -61,7 +85,13 @@ def _sample_harness(path, *, with_subagent: bool = True):
                     "value": {
                         "conversationId": 1,
                         "kind": "pi.tool-result",
-                        "model": [{"toolCallId": "tc_2", "isError": False, "content": [{"type": "text", "text": "3 passages"}]}],
+                        "model": [
+                            {
+                                "toolCallId": "tc_2",
+                                "isError": False,
+                                "content": [{"type": "text", "text": "3 passages"}],
+                            }
+                        ],
                     },
                 },
             ],
@@ -82,7 +112,14 @@ def _sample_harness(path, *, with_subagent: bool = True):
                                     {
                                         "model": "test-model",
                                         "usage": {"totalTokens": 900, "cost": {"total": 0.03}},
-                                        "content": [{"type": "toolCall", "id": "tc_3", "name": "delegate", "arguments": {"role": "reviewer"}}],
+                                        "content": [
+                                            {
+                                                "type": "toolCall",
+                                                "id": "tc_3",
+                                                "name": "delegate",
+                                                "arguments": {"role": "reviewer"},
+                                            }
+                                        ],
                                     }
                                 ],
                             },
@@ -96,7 +133,14 @@ def _sample_harness(path, *, with_subagent: bool = True):
                                     {
                                         "model": "test-model",
                                         "usage": {"totalTokens": 400, "cost": {"total": 0.01}},
-                                        "content": [{"type": "toolCall", "id": "tc_4", "name": "sandbox__python", "arguments": {"code": "1+1"}}],
+                                        "content": [
+                                            {
+                                                "type": "toolCall",
+                                                "id": "tc_4",
+                                                "name": "sandbox__python",
+                                                "arguments": {"code": "1+1"},
+                                            }
+                                        ],
                                     }
                                 ],
                             },
@@ -185,7 +229,6 @@ def test_obs_server_guard_and_endpoints(tmp_path, monkeypatch):
     monkeypatch.setattr(plinko, "_safe_query_all", lambda *a, **kw: [])
     _sample_harness(tmp_path / "t_srv_1" / "main.jsonl", with_subagent=True)
 
-    # Refuses non-loopback host without CONCLAVE_OBS_TOKEN
     with pytest.raises(SystemExit):
         server.GuardConfig("0.0.0.0", allowed_hosts=set(), token="")
 
@@ -194,35 +237,29 @@ def test_obs_server_guard_and_endpoints(tmp_path, monkeypatch):
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     try:
-        # /healthz works without token
         with urlopen(f"http://127.0.0.1:{port}/healthz") as r:
             health = json.loads(r.read())
             assert health["ok"] is True and health["service"] == "conclave-obs-ui"
 
-        # Unknown Host header is blocked (DNS rebinding guard)
         with pytest.raises(HTTPError) as exc_info:
             urlopen(Request(f"http://127.0.0.1:{port}/healthz", headers={"Host": "evil.example:8095"}))
         assert exc_info.value.code == 400
 
-        # API requires token when configured
         with pytest.raises(HTTPError) as exc_info:
             urlopen(f"http://127.0.0.1:{port}/api/tasks")
         assert exc_info.value.code == 401
 
         auth_hdr = {"Authorization": "Bearer test-secret"}
 
-        # HTML & static assets load with token
         with urlopen(Request(f"http://127.0.0.1:{port}/", headers=auth_hdr)) as r:
             assert b"Agent Plinko Observatory" in r.read()
         with urlopen(Request(f"http://127.0.0.1:{port}/assets/app.js", headers=auth_hdr)) as r:
             assert b"renderSingleBoard" in r.read()
 
-        # Asset path traversal is blocked
         with pytest.raises(HTTPError) as exc_info:
             urlopen(Request(f"http://127.0.0.1:{port}/assets/%2e%2e/server.py", headers=auth_hdr))
         assert exc_info.value.code == 400
 
-        # Live Plinko & Galton endpoints return expected payloads
         with urlopen(Request(f"http://127.0.0.1:{port}/api/tasks", headers=auth_hdr)) as r:
             listed = json.loads(r.read())
             assert len(listed["tasks"]) == 1 and listed["tasks"][0]["taskId"] == "t_srv_1"
@@ -235,7 +272,6 @@ def test_obs_server_guard_and_endpoints(tmp_path, monkeypatch):
             gl = json.loads(r.read())
             assert gl["galton"]["taskCount"] == 1
 
-        # Space endpoint validates ID and returns 404 when space doesn't exist
         with pytest.raises(HTTPError) as exc_info:
             urlopen(Request(f"http://127.0.0.1:{port}/api/spaces/ps_missing_999", headers=auth_hdr))
         assert exc_info.value.code == 404

@@ -19,7 +19,12 @@ pytestmark = pytest.mark.skipif(not PG or not shutil.which("psql"), reason="need
 
 
 def psql(url: str, sql: str) -> str:
-    done = subprocess.run(["psql", url, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", sql], check=False, capture_output=True, text=True)
+    done = subprocess.run(
+        ["psql", url, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", sql],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()
 
@@ -32,9 +37,12 @@ def as_role(role: str) -> str:
 def admin():
     """An admin like the RDS master user: may create roles and databases, but is no superuser."""
 
-    in_use = psql(f"{PG}/postgres", f"""
+    in_use = psql(
+        f"{PG}/postgres",
+        f"""
         select datname from pg_database where datname in ({", ".join(f"'{n}'" for n in DATABASES)})
-        union select rolname from pg_roles where rolname in ({", ".join(f"'{n}'" for n in ROLES)})""")
+        union select rolname from pg_roles where rolname in ({", ".join(f"'{n}'" for n in ROLES)})""",
+    )
     if in_use:
         pytest.skip(f"this Postgres already has {in_use.split()}; not touching them")
     psql(f"{PG}/postgres", f"create role {ADMIN} login createdb createrole")
@@ -57,10 +65,16 @@ def password_hash() -> str:
 
 def test_temporal_gets_its_own_login_and_databases(admin):
     bootstrap(admin, "first")
-    owners = psql(f"{PG}/postgres", "select string_agg(datname || '=' || pg_get_userbyid(datdba), ',' order by datname)"
-                                    " from pg_database where datname like 'temporal%'")
+    owners = psql(
+        f"{PG}/postgres",
+        "select string_agg(datname || '=' || pg_get_userbyid(datdba), ',' order by datname)"
+        " from pg_database where datname like 'temporal%'",
+    )
     assert owners == "temporal=temporal,temporal_visibility=temporal"
-    flags = psql(f"{PG}/postgres", "select rolcanlogin, rolsuper, rolcreaterole, rolcreatedb from pg_roles where rolname = 'temporal'")
+    flags = psql(
+        f"{PG}/postgres",
+        "select rolcanlogin, rolsuper, rolcreaterole, rolcreatedb from pg_roles where rolname = 'temporal'",
+    )
     assert flags == "t|f|f|f"
     before = password_hash()
     psql(f"{as_role('temporal')}/temporal", "create table made_by_schema_job (id int)")
@@ -76,5 +90,11 @@ def test_an_older_install_hands_its_tables_to_temporal(admin):
         psql(f"{admin}/{name}", "create function f(int) returns int language sql as 'select 1'")
     bootstrap(admin, "pw")
     for name in ["temporal", "temporal_visibility"]:
-        psql(f"{as_role('temporal')}/{name}", "alter table executions add column extra int; insert into executions default values")
-        psql(f"{as_role('temporal')}/{name}", "create or replace function f(int) returns int language sql as 'select 2'")
+        psql(
+            f"{as_role('temporal')}/{name}",
+            "alter table executions add column extra int; insert into executions default values",
+        )
+        psql(
+            f"{as_role('temporal')}/{name}",
+            "create or replace function f(int) returns int language sql as 'select 2'",
+        )

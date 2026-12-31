@@ -1,10 +1,7 @@
-# Runs inside the cluster (bootstrap-rds-secrets.sh sends it to a short-lived pod). Safe to repeat.
-# Needs APP_URL and TEMPORAL_URL (master logins, no database) and TEMPORAL_PASSWORD.
 set -eu
 export PGOPTIONS="-c client_min_messages=warning"
 sql() { psql "$1" -X -q -v ON_ERROR_STOP=1; }
 
-# The agents' own database. Its user signs in with IAM.
 sql "$APP_URL/postgres" <<'SQL'
 select 'create database conclave_agents'
 where not exists (select from pg_database where datname = 'conclave_agents') \gexec
@@ -18,8 +15,6 @@ grant create, usage on schema public to conclave_agents;
 grant all privileges on database conclave_agents to conclave_agents;
 SQL
 
-# Temporal signs in as its own role: the master password changes every 7 days, and Temporal reads a password only
-# when it starts.
 sql "$TEMPORAL_URL/postgres" <<'SQL'
 \getenv password TEMPORAL_PASSWORD
 select 'create role temporal' where not exists (select from pg_roles where rolname = 'temporal') \gexec
@@ -32,7 +27,6 @@ select format('alter database %I owner to temporal', datname)
 from pg_database
 where datname in ('temporal', 'temporal_visibility') and pg_get_userbyid(datdba) <> 'temporal' \gexec
 SQL
-# Older installs made Temporal's tables as the master user; hand them over so schema updates keep working.
 for db in temporal temporal_visibility; do
   sql "$TEMPORAL_URL/$db" <<'SQL'
 select format('alter table public.%I owner to temporal', relname)

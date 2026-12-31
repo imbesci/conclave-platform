@@ -63,7 +63,9 @@ def _host_name(host_header: str) -> str:
 class GuardConfig:
     """Host-header + optional token guard for the local observability UI server."""
 
-    def __init__(self, bind_host: str, *, allowed_hosts: set[str] | None = None, token: str | None = None) -> None:
+    def __init__(
+        self, bind_host: str, *, allowed_hosts: set[str] | None = None, token: str | None = None
+    ) -> None:
         extra = allowed_hosts
         if extra is None:
             raw = os.environ.get("CONCLAVE_OBS_ALLOWED_HOSTS", "")
@@ -95,7 +97,7 @@ class GuardConfig:
             c = SimpleCookie()
             try:
                 c.load(cookie_hdr)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 return False
             morsel = c.get(COOKIE_NAME)
             if morsel is not None and self.token_matches(morsel.value):
@@ -116,7 +118,6 @@ class ObsRequestHandler(BaseHTTPRequestHandler):
     server: ObsHTTPServer
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        # Compact structured log line to stderr
         sys.stderr.write(f"[obs-ui] {self.address_string()} - {fmt % args}\n")
         sys.stderr.flush()
 
@@ -239,7 +240,9 @@ class ObsRequestHandler(BaseHTTPRequestHandler):
                 self._send_text("Not found", status=HTTPStatus.NOT_FOUND)
                 return
             ctype, _ = mimetypes.guess_type(str(target))
-            self._send_bytes(target.read_bytes(), content_type=(ctype or "application/octet-stream") + "; charset=utf-8")
+            self._send_bytes(
+                target.read_bytes(), content_type=(ctype or "application/octet-stream") + "; charset=utf-8"
+            )
             return
 
         try:
@@ -339,8 +342,11 @@ class ObsRequestHandler(BaseHTTPRequestHandler):
         except FileNotFoundError as exc:
             self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
             return
-        except Exception as exc:  # noqa: BLE001
-            self._send_json({"error": cli.scrub_text(f"{type(exc).__name__}: {exc}")}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+        except Exception as exc:
+            self._send_json(
+                {"error": cli.scrub_text(f"{type(exc).__name__}: {exc}")},
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
             return
 
         self._send_json({"error": "not found"}, status=HTTPStatus.NOT_FOUND)

@@ -59,7 +59,6 @@ def test_sandbox_workspace_excludes_ctl_case_traversal_and_symlinks(tmp_path, mo
     (sbx / "work" / "link.txt").symlink_to(sbx / "ctl" / "secret.key")
     (sbx / "work" / "link_in.txt").symlink_to(sbx / "work" / "out.txt")
 
-    # Legacy layout without work/ subdir, including mixed-case CTL probe (M1)
     old = tmp_path / "sbx_old"
     (old / "ctl").mkdir(parents=True)
     (old / "ctl" / "token.txt").write_text("secret-ctl")
@@ -103,7 +102,9 @@ def test_harness_jsonl_summary_tolerates_malformed_lines(tmp_path, monkeypatch):
                         "value": {
                             "conversationId": 1,
                             "kind": "pi.assistant",
-                            "model": [{"model": "bad", "usage": {"input": [1], "cost": {"total": float("inf")}}}],
+                            "model": [
+                                {"model": "bad", "usage": {"input": [1], "cost": {"total": float("inf")}}}
+                            ],
                         },
                     },
                     {
@@ -114,12 +115,25 @@ def test_harness_jsonl_summary_tolerates_malformed_lines(tmp_path, monkeypatch):
                             "model": [
                                 {
                                     "model": "claude-sonnet",
-                                    "usage": {"input": 100, "output": 50, "cacheRead": 200, "totalTokens": 350, "cost": {"total": 0.012}},
+                                    "usage": {
+                                        "input": 100,
+                                        "output": 50,
+                                        "cacheRead": 200,
+                                        "totalTokens": 350,
+                                        "cost": {"total": 0.012},
+                                    },
                                 }
                             ],
                         },
                     },
-                    {"type": "entry", "value": {"conversationId": 1, "kind": "pi.tool-result", "model": [{"isError": False}]}},
+                    {
+                        "type": "entry",
+                        "value": {
+                            "conversationId": 1,
+                            "kind": "pi.tool-result",
+                            "model": [{"isError": False}],
+                        },
+                    },
                     {"type": "submission", "value": {"conversationId": 1, "status": "completed"}},
                 ],
             }
@@ -140,10 +154,18 @@ def test_worm_chain_verification_detects_tamper_and_missing_anchor(tmp_path, mon
     b1_bytes = b'{"op":"test"}\n'
     b1_path.write_bytes(b1_bytes)
     h1 = "sha256:" + hashlib.sha256(cli.GENESIS_HASH.encode() + b"\n" + b1_bytes).hexdigest()
-    rows = [{"batch_seq": 1, "export_id": "exp_1", "record_count": 1, "prev_hash": cli.GENESIS_HASH, "bundle_hash": h1, "s3_uri": f"file://{b1_path}"}]
+    rows = [
+        {
+            "batch_seq": 1,
+            "export_id": "exp_1",
+            "record_count": 1,
+            "prev_hash": cli.GENESIS_HASH,
+            "bundle_hash": h1,
+            "s3_uri": f"file://{b1_path}",
+        }
+    ]
     monkeypatch.setattr(cli, "query_all", lambda db, sql, params=(): rows)
 
-    # Missing head.json when batches exist must fail (M6)
     missing = cli.verify_worm_chain()
     assert missing["verified"] is False and missing["anchor_ok"] is False
 
@@ -213,17 +235,20 @@ def test_trace_and_logs_unified_investigation(tmp_path, monkeypatch, capsys):
     assert report["summary"]["task_ids"] == ["t_unified_1"]
     assert "secret_token_abcdefgh123456" not in json.dumps(report)
 
-    # Verify bounded latest-N ordering (limit=1 returns the latest record, not oldest)
     latest_one = cli.query_logs(trace_id=tid, limit=1)
     assert len(latest_one) == 1 and latest_one[0]["service"] == "conclave-session"
 
-    # Verify DB errors are surfaced instead of silently swallowed
     monkeypatch.setattr(cli, "query_all", lambda *a, **kw: (_ for _ in ()).throw(OSError("db unreachable")))
     err_report = cli.investigate_trace(tid, include_db=True)
     assert err_report["summary"].get("db_errors")
 
     tree = cli.render_trace_tree(report)
-    assert tid in tree and f"1-{tid[:8]}-{tid[8:]}" in tree and "conclave-edge-api" in tree and "conclave-session" in tree
+    assert (
+        tid in tree
+        and f"1-{tid[:8]}-{tid[8:]}" in tree
+        and "conclave-edge-api" in tree
+        and "conclave-session" in tree
+    )
 
     assert cli.main(["trace", tid, "--no-db", "--format", "tree"]) == 0
     assert tid in capsys.readouterr().out
@@ -251,11 +276,21 @@ def test_sql_box_reads_tables_and_nothing_else(monkeypatch, tmp_path):
             with pytest.raises(ValueError, match="read-only"):
                 cli.run_readonly_sql("observatory_test", "select 1")
 
-            monkeypatch.setattr(cli, "PG_BASE", f"postgresql://observatory_test_reader@{PG.rpartition('@')[2]}")
-            assert cli.run_readonly_sql("observatory_test", "select body from message")["rows"] == [{"body": "hello"}]
-            assert cli.run_readonly_sql("observatory_test", "select body from message", max_rows=-1)["row_count"] == 1
+            monkeypatch.setattr(
+                cli, "PG_BASE", f"postgresql://observatory_test_reader@{PG.rpartition('@')[2]}"
+            )
+            assert cli.run_readonly_sql("observatory_test", "select body from message")["rows"] == [
+                {"body": "hello"}
+            ]
+            assert (
+                cli.run_readonly_sql("observatory_test", "select body from message", max_rows=-1)["row_count"]
+                == 1
+            )
             assert cli.count_rows("observatory_test", "message") == 1
-            for sql in [f"select pg_read_file('{Path(file)}')", f"select pg_terminate_backend({conn.info.backend_pid})"]:
+            for sql in [
+                f"select pg_read_file('{Path(file)}')",
+                f"select pg_terminate_backend({conn.info.backend_pid})",
+            ]:
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
                     cli.run_readonly_sql("observatory_test", sql)
         finally:

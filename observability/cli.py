@@ -90,8 +90,27 @@ _DISALLOWED_SQL_RE = re.compile(
     re.IGNORECASE,
 )
 _TEXT_EXTS = {
-    ".py", ".txt", ".md", ".json", ".jsonl", ".csv", ".tsv", ".html", ".svg", ".xml", ".yaml", ".yml",
-    ".log", ".sh", ".sql", ".css", ".js", ".ts", ".ini", ".cfg", "",
+    ".py",
+    ".txt",
+    ".md",
+    ".json",
+    ".jsonl",
+    ".csv",
+    ".tsv",
+    ".html",
+    ".svg",
+    ".xml",
+    ".yaml",
+    ".yml",
+    ".log",
+    ".sh",
+    ".sql",
+    ".css",
+    ".js",
+    ".ts",
+    ".ini",
+    ".cfg",
+    "",
 }
 
 
@@ -176,7 +195,9 @@ def count_rows(db_name: str, table: str) -> int:
         raise ValueError("invalid table name")
     row = query_one(db_name, "SELECT relrowsecurity FROM pg_class WHERE oid = to_regclass(%s)", (table,))
     if row and row["relrowsecurity"]:
-        est = query_one(db_name, "SELECT n_live_tup FROM pg_stat_user_tables WHERE relid = to_regclass(%s)", (table,))
+        est = query_one(
+            db_name, "SELECT n_live_tup FROM pg_stat_user_tables WHERE relid = to_regclass(%s)", (table,)
+        )
         return int((est or {}).get("n_live_tup") or 0)
     cnt = query_one(db_name, f'SELECT count(*) AS n FROM public."{table}"')
     return int((cnt or {}).get("n") or 0)
@@ -217,9 +238,6 @@ def run_readonly_sql(db_name: str, sql: str, max_rows: int = 250) -> dict[str, A
         "truncated": truncated,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2),
     }
-
-
-# --- WORM audit verification & inspection ---
 
 
 def _chain_hash(prev_hash: str, payload_bytes: bytes) -> str:
@@ -265,7 +283,10 @@ def verify_worm_chain() -> dict[str, Any]:
             errors.append(f"batch {row['batch_seq']}: {err}")
         checked.append(
             {
-                **{k: row[k] for k in ("batch_seq", "export_id", "record_count", "prev_hash", "bundle_hash", "s3_uri")},
+                **{
+                    k: row[k]
+                    for k in ("batch_seq", "export_id", "record_count", "prev_hash", "bundle_hash", "s3_uri")
+                },
                 "ok": err is None,
                 "error": err,
             }
@@ -299,7 +320,11 @@ def list_audit_files() -> list[dict[str, Any]]:
     if not AUDIT_DIR.exists():
         return []
     return [
-        {"rel_path": str(p.relative_to(AUDIT_DIR)), "size_bytes": p.stat().st_size, "mtime": p.stat().st_mtime}
+        {
+            "rel_path": str(p.relative_to(AUDIT_DIR)),
+            "size_bytes": p.stat().st_size,
+            "mtime": p.stat().st_mtime,
+        }
         for p in sorted(AUDIT_DIR.rglob("*.jsonl"), reverse=True)[:100]
     ]
 
@@ -317,9 +342,6 @@ def read_audit_file(rel_path: str, limit: int = 200) -> list[dict[str, Any]]:
             except json.JSONDecodeError:
                 out.append({"raw": scrub_text(ln)})
     return out
-
-
-# --- Pi Durable harness JSONL inspection ---
 
 
 def _safe_int(val: Any) -> int:
@@ -368,7 +390,11 @@ def summarize_harness(task_id: str) -> dict[str, Any]:
                 elif w.get("type") == "entry":
                     kind = val.get("kind")
                     model_list = val.get("model")
-                    m = model_list[0] if isinstance(model_list, list) and model_list and isinstance(model_list[0], dict) else None
+                    m = (
+                        model_list[0]
+                        if isinstance(model_list, list) and model_list and isinstance(model_list[0], dict)
+                        else None
+                    )
                     if not m:
                         continue
                     if kind == "pi.assistant":
@@ -410,16 +436,22 @@ def harness_stats() -> dict[str, Any]:
                 tasks.append(summarize_harness(d.name))
     totals = {
         k: sum(t[k] for t in tasks)
-        for k in ("turns", "tool_calls", "tool_errors", "input_tokens", "output_tokens", "cache_read", "cache_write", "total_tokens")
+        for k in (
+            "turns",
+            "tool_calls",
+            "tool_errors",
+            "input_tokens",
+            "output_tokens",
+            "cache_read",
+            "cache_write",
+            "total_tokens",
+        )
     }
     totals["harness_tasks"] = len(tasks)
     totals["total_cost"] = round(sum(t["total_cost"] for t in tasks), 6)
     denom = totals["input_tokens"] + totals["cache_read"] + totals["cache_write"]
     totals["cache_hit_pct"] = round(totals["cache_read"] / denom * 100, 1) if denom else 0.0
     return {"totals": totals, "tasks": sorted(tasks, key=lambda x: x["total_cost"], reverse=True)[:25]}
-
-
-# --- Sandbox session & workspace inspection (work/ jail, never ctl/) ---
 
 
 def _validate_sandbox_id(sandbox_id: str) -> str:
@@ -491,7 +523,12 @@ def read_sandbox_file(sandbox_id: str, rel_path: str, max_bytes: int = 120_000) 
         raise FileNotFoundError(rel_path)
     st = target.stat()
     if target.suffix.lower() not in _TEXT_EXTS:
-        return {"rel_path": rel_path, "size_bytes": st.st_size, "binary": True, "content": f"<binary {st.st_size:,} B>"}
+        return {
+            "rel_path": rel_path,
+            "size_bytes": st.st_size,
+            "binary": True,
+            "content": f"<binary {st.st_size:,} B>",
+        }
     raw = target.read_bytes()
     return {
         "rel_path": rel_path,
@@ -500,9 +537,6 @@ def read_sandbox_file(sandbox_id: str, rel_path: str, max_bytes: int = 120_000) 
         "truncated": len(raw) > max_bytes,
         "content": scrub_text(raw[:max_bytes].decode("utf-8", errors="replace")),
     }
-
-
-# --- Unified W3C trace, structured log, and task investigation ---
 
 
 def normalize_trace_id(raw: str) -> str:
@@ -529,7 +563,7 @@ def _decode_otlp_id(val: Any) -> str:
         return s.lower()
     try:
         return base64.b64decode(s).hex()
-    except Exception:  # noqa: BLE001
+    except Exception:
         return s
 
 
@@ -570,7 +604,11 @@ def fetch_tempo_trace(trace_id: str) -> tuple[bool, list[dict[str, Any]]]:
     except (OSError, http.client.HTTPException, ValueError):
         return False, []
     tempo_uid = next(
-        (str(d.get("uid")) for d in (ds_list if isinstance(ds_list, list) else []) if isinstance(d, dict) and d.get("type") == "tempo"),
+        (
+            str(d.get("uid"))
+            for d in (ds_list if isinstance(ds_list, list) else [])
+            if isinstance(d, dict) and d.get("type") == "tempo"
+        ),
         None,
     )
     if not tempo_uid:
@@ -595,7 +633,9 @@ def fetch_tempo_trace(trace_id: str) -> tuple[bool, list[dict[str, Any]]]:
                 st_ns = int(sp.get("startTimeUnixNano") or 0)
                 en_ns = int(sp.get("endTimeUnixNano") or st_ns)
                 st_iso = (
-                    datetime.datetime.fromtimestamp(st_ns / 1e9, tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
+                    datetime.datetime.fromtimestamp(st_ns / 1e9, tz=datetime.UTC).strftime(
+                        "%Y-%m-%dT%H:%M:%S.%f"
+                    )[:-3]
                     + "Z"
                     if st_ns
                     else ""
@@ -921,17 +961,36 @@ def render_trace_tree(report: dict[str, Any]) -> str:
         if src == "span":
             dur = f"{item.get('duration_ms', 0)}ms"
             err = f" ERROR={item['error']}" if item.get("error") else ""
-            lines.append(f"  {t_short} [SPAN] {item['service']:<22} {item['name']} ({dur}) [{item['status']}]{err}")
+            lines.append(
+                f"  {t_short} [SPAN] {item['service']:<22} {item['name']} ({dur}) [{item['status']}]{err}"
+            )
         elif src == "log":
             ev = f" {item['event']}" if item.get("event") else ""
-            err = f" ERR={item['error'].get('type')}:{item['error'].get('message')}" if isinstance(item.get("error"), dict) else ""
+            err = (
+                f" ERR={item['error'].get('type')}:{item['error'].get('message')}"
+                if isinstance(item.get("error"), dict)
+                else ""
+            )
             lines.append(f"  {t_short} [{item['level'][:3]:<4}] {item['service']:<22}{ev} {item['msg']}{err}")
         else:
             rec = item.get("record") or {}
             brief = " ".join(
                 f"{k}={v}"
                 for k, v in rec.items()
-                if k in ("stream", "record_id", "op", "task_id", "launch_id", "approval_id", "tool", "decision", "status", "event_kind", "outbox_id")
+                if k
+                in (
+                    "stream",
+                    "record_id",
+                    "op",
+                    "task_id",
+                    "launch_id",
+                    "approval_id",
+                    "tool",
+                    "decision",
+                    "status",
+                    "event_kind",
+                    "outbox_id",
+                )
                 and v is not None
             )
             lines.append(f"  {t_short} [{src:<16}] {brief}")
@@ -953,12 +1012,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = ap.add_subparsers(dest="group", required=True)
 
-    tr = sub.add_parser("trace", help="Investigate one W3C trace_id across spans, structured logs, DB & harness")
+    tr = sub.add_parser(
+        "trace", help="Investigate one W3C trace_id across spans, structured logs, DB & harness"
+    )
     tr.add_argument("trace_id", help="32-hex W3C trace_id, full traceparent, or AWS X-Ray trace ID")
     tr.add_argument("--format", choices=("json", "tree"), default="json")
     tr.add_argument("--no-db", action="store_true", help="skip PostgreSQL lookup")
 
-    tk = sub.add_parser("task", help="Resolve a task_id to its W3C trace(s), logs, DB records, and harness stats")
+    tk = sub.add_parser(
+        "task", help="Resolve a task_id to its W3C trace(s), logs, DB records, and harness stats"
+    )
     tk.add_argument("task_id")
     tk.add_argument("--format", choices=("json", "tree"), default="json")
 

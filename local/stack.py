@@ -42,9 +42,8 @@ OBS_UI_HOST = os.environ.get("CONCLAVE_OBS_UI_HOST", "127.0.0.1")
 OBS_UI_PORT = int(os.environ.get("CONCLAVE_OBS_UI_PORT", "8095"))
 OBS_UI_PID = STATE / "obs-ui.pid"
 PG = os.environ.get("CONCLAVE_PG", "postgresql://postgres@localhost:5432").rstrip("/")
-# `make e2e` only runs against a stack that has this file: it holds the address of a stack started for tests.
 E2E_OK = STATE / "e2e-ok"
-SEEDING = STATE / "seeding"  # there while a seed runs, so an interrupted one is done again
+SEEDING = STATE / "seeding"
 EDGE_URL = "http://localhost:8080"
 
 
@@ -55,7 +54,7 @@ def _as(role: str, db: str) -> str:
 
 
 BASE_ENV = {
-    "HOST": "127.0.0.1",  # sign-in is by name only here, so nothing listens beyond this machine
+    "HOST": "127.0.0.1",
     "CONCLAVE_LOG_FORMAT": os.environ.get("CONCLAVE_LOG_FORMAT", "json"),
     "CONCLAVE_SERVICE_AUTH": "static",
     "CONCLAVE_SERVICE_TOKEN": os.environ.get("CONCLAVE_SERVICE_TOKEN", "local-dev-stack-token"),
@@ -112,43 +111,138 @@ BASE_ENV = {
     },
 }
 
-# name, repo, command, extra env, health check
 SERVICES: list[tuple[str, str, list[str], dict[str, str], str]] = [
-    ("temporal", "conclave-platform", ["temporal", "server", "start-dev", "--headless", "--port", "7233", "--ui-port", "8233",
-                                    "--db-filename", str(STATE / "temporal.db"), "--log-level", "error"], {}, "tcp:7233"),
-    ("session", "conclave-core", ["uv", "run", "--no-sync", "uvicorn", "session_svc.app:app", "--port", "8101"],
-     {"OTEL_SERVICE_NAME": "conclave-session"}, "http://localhost:8101/healthz"),
-    ("policy", "conclave-core", ["uv", "run", "--no-sync", "uvicorn", "policy_svc.app:app", "--port", "8102"],
-     {"OTEL_SERVICE_NAME": "conclave-policy"}, "http://localhost:8102/healthz"),
-    ("broker", "conclave-core", ["uv", "run", "--no-sync", "uvicorn", "broker_svc.app:app", "--port", "8103"],
-     {"OTEL_SERVICE_NAME": "conclave-broker"}, "http://localhost:8103/healthz"),
-    ("crm-mock", "conclave-data", ["uv", "run", "--no-sync", "crm-mock"],
-     {"PORT": "8290", "OTEL_SERVICE_NAME": "conclave-crm-mock"}, "http://localhost:8290/healthz"),
-    ("store1", "conclave-data", ["uv", "run", "--no-sync", "store1-mcp"],
-     {"PORT": "8201", "OTEL_SERVICE_NAME": "conclave-mcp-store1"}, "http://localhost:8201/healthz"),
-    ("docs", "conclave-data", ["uv", "run", "--no-sync", "docs-mcp"],
-     {"PORT": "8202", "OTEL_SERVICE_NAME": "conclave-mcp-docs"}, "http://localhost:8202/healthz"),
-    ("crm", "conclave-data", ["uv", "run", "--no-sync", "crm-mcp"],
-     {"PORT": "8203", "OTEL_SERVICE_NAME": "conclave-mcp-crm"}, "http://localhost:8203/healthz"),
-    ("actions", "conclave-data", ["uv", "run", "--no-sync", "actions-mcp"],
-     {"PORT": "8204", "OTEL_SERVICE_NAME": "conclave-mcp-actions"}, "http://localhost:8204/healthz"),
-    ("relay", "conclave-data", ["uv", "run", "--no-sync", "actions-relay", "--interval", "1"],
-     {"OTEL_SERVICE_NAME": "conclave-actions-relay"}, ""),
-    ("sandbox", "conclave-sandbox", ["uv", "run", "--no-sync", "sandbox-mcp"],
-     {"PORT": "8301", "OTEL_SERVICE_NAME": "conclave-sandbox-mcp", "CONCLAVE_SANDBOX_BACKEND": os.environ.get("CONCLAVE_SANDBOX_BACKEND", "local")},
-     "http://localhost:8301/healthz"),
-    ("agents-worker", "conclave-agents", ["node", "services/worker/src/main.ts"],
-     {"CONCLAVE_WORKER_HEALTH_PORT": "8402", "OTEL_SERVICE_NAME": "conclave-agents-worker"}, "http://localhost:8402/readyz"),
-    ("agents-api", "conclave-agents", ["node", "services/api/src/main.ts"],
-     {"PORT": "8401", "OTEL_SERVICE_NAME": "conclave-agents-api"}, "http://localhost:8401/healthz"),
-    ("edge", "conclave-edge", ["uv", "run", "--no-sync", "edge-api"],
-     {"PORT": "8080", "OTEL_SERVICE_NAME": "conclave-edge-api"}, "http://localhost:8080/healthz"),
-    ("chat-adapter", "conclave-edge", ["uv", "run", "--no-sync", "chat-adapter"],
-     {"PORT": "8085", "OTEL_SERVICE_NAME": "conclave-chat-adapter"}, "http://localhost:8085/healthz"),
+    (
+        "temporal",
+        "conclave-platform",
+        [
+            "temporal",
+            "server",
+            "start-dev",
+            "--headless",
+            "--port",
+            "7233",
+            "--ui-port",
+            "8233",
+            "--db-filename",
+            str(STATE / "temporal.db"),
+            "--log-level",
+            "error",
+        ],
+        {},
+        "tcp:7233",
+    ),
+    (
+        "session",
+        "conclave-core",
+        ["uv", "run", "--no-sync", "uvicorn", "session_svc.app:app", "--port", "8101"],
+        {"OTEL_SERVICE_NAME": "conclave-session"},
+        "http://localhost:8101/healthz",
+    ),
+    (
+        "policy",
+        "conclave-core",
+        ["uv", "run", "--no-sync", "uvicorn", "policy_svc.app:app", "--port", "8102"],
+        {"OTEL_SERVICE_NAME": "conclave-policy"},
+        "http://localhost:8102/healthz",
+    ),
+    (
+        "broker",
+        "conclave-core",
+        ["uv", "run", "--no-sync", "uvicorn", "broker_svc.app:app", "--port", "8103"],
+        {"OTEL_SERVICE_NAME": "conclave-broker"},
+        "http://localhost:8103/healthz",
+    ),
+    (
+        "crm-mock",
+        "conclave-data",
+        ["uv", "run", "--no-sync", "crm-mock"],
+        {"PORT": "8290", "OTEL_SERVICE_NAME": "conclave-crm-mock"},
+        "http://localhost:8290/healthz",
+    ),
+    (
+        "store1",
+        "conclave-data",
+        ["uv", "run", "--no-sync", "store1-mcp"],
+        {"PORT": "8201", "OTEL_SERVICE_NAME": "conclave-mcp-store1"},
+        "http://localhost:8201/healthz",
+    ),
+    (
+        "docs",
+        "conclave-data",
+        ["uv", "run", "--no-sync", "docs-mcp"],
+        {"PORT": "8202", "OTEL_SERVICE_NAME": "conclave-mcp-docs"},
+        "http://localhost:8202/healthz",
+    ),
+    (
+        "crm",
+        "conclave-data",
+        ["uv", "run", "--no-sync", "crm-mcp"],
+        {"PORT": "8203", "OTEL_SERVICE_NAME": "conclave-mcp-crm"},
+        "http://localhost:8203/healthz",
+    ),
+    (
+        "actions",
+        "conclave-data",
+        ["uv", "run", "--no-sync", "actions-mcp"],
+        {"PORT": "8204", "OTEL_SERVICE_NAME": "conclave-mcp-actions"},
+        "http://localhost:8204/healthz",
+    ),
+    (
+        "relay",
+        "conclave-data",
+        ["uv", "run", "--no-sync", "actions-relay", "--interval", "1"],
+        {"OTEL_SERVICE_NAME": "conclave-actions-relay"},
+        "",
+    ),
+    (
+        "sandbox",
+        "conclave-sandbox",
+        ["uv", "run", "--no-sync", "sandbox-mcp"],
+        {
+            "PORT": "8301",
+            "OTEL_SERVICE_NAME": "conclave-sandbox-mcp",
+            "CONCLAVE_SANDBOX_BACKEND": os.environ.get("CONCLAVE_SANDBOX_BACKEND", "local"),
+        },
+        "http://localhost:8301/healthz",
+    ),
+    (
+        "agents-worker",
+        "conclave-agents",
+        ["node", "services/worker/src/main.ts"],
+        {"CONCLAVE_WORKER_HEALTH_PORT": "8402", "OTEL_SERVICE_NAME": "conclave-agents-worker"},
+        "http://localhost:8402/readyz",
+    ),
+    (
+        "agents-api",
+        "conclave-agents",
+        ["node", "services/api/src/main.ts"],
+        {"PORT": "8401", "OTEL_SERVICE_NAME": "conclave-agents-api"},
+        "http://localhost:8401/healthz",
+    ),
+    (
+        "edge",
+        "conclave-edge",
+        ["uv", "run", "--no-sync", "edge-api"],
+        {"PORT": "8080", "OTEL_SERVICE_NAME": "conclave-edge-api"},
+        "http://localhost:8080/healthz",
+    ),
+    (
+        "chat-adapter",
+        "conclave-edge",
+        ["uv", "run", "--no-sync", "chat-adapter"],
+        {"PORT": "8085", "OTEL_SERVICE_NAME": "conclave-chat-adapter"},
+        "http://localhost:8085/healthz",
+    ),
 ]
-_CHAT_ENABLED = bool(os.environ.get("CONCLAVE_TEAMS_APP_ID") and os.environ.get("CONCLAVE_TEAMS_APP_PASSWORD"))
-STAGES = [["temporal", "session", "policy", "broker"], ["crm-mock", "store1", "docs", "crm", "actions", "relay", "sandbox"],
-          ["agents-worker", "agents-api", "edge", *(["chat-adapter"] if _CHAT_ENABLED else [])]]
+_CHAT_ENABLED = bool(
+    os.environ.get("CONCLAVE_TEAMS_APP_ID") and os.environ.get("CONCLAVE_TEAMS_APP_PASSWORD")
+)
+STAGES = [
+    ["temporal", "session", "policy", "broker"],
+    ["crm-mock", "store1", "docs", "crm", "actions", "relay", "sandbox"],
+    ["agents-worker", "agents-api", "edge", *(["chat-adapter"] if _CHAT_ENABLED else [])],
+]
 
 
 def local_secret(setting: str, file: str) -> str:
@@ -163,15 +257,15 @@ def local_secret(setting: str, file: str) -> str:
     return path.read_text().strip()
 
 
-# The Node major conclave-agents' Dockerfile runs. Node 26's built-in fetch speaks HTTP/2 and sends the worker's model calls
-# one at a time on one connection, so a run and its subagents queue behind each other. Node 22 opens a connection each.
 NODE_MAJOR, NODE_MINOR = 22, 18
 NODE_HOMES = ("/opt/homebrew/opt", "/usr/local/opt")
 
 
 def node_version(node: str) -> tuple[int, ...]:
     try:
-        out = subprocess.run([node, "--version"], check=False, stdout=subprocess.PIPE, text=True, timeout=10).stdout
+        out = subprocess.run(
+            [node, "--version"], check=False, stdout=subprocess.PIPE, text=True, timeout=10
+        ).stdout
         return tuple(int(n) for n in out.strip().lstrip("v").split("."))
     except (OSError, ValueError, subprocess.SubprocessError):
         return ()
@@ -180,7 +274,11 @@ def node_version(node: str) -> tuple[int, ...]:
 @functools.cache
 def node_bin() -> str | None:
     """The Node to run the agents with: CONCLAVE_NODE, the one on PATH, or Homebrew's node@22, if it is a Node 22."""
-    places = [os.environ.get("CONCLAVE_NODE"), shutil.which("node"), *(f"{home}/node@{NODE_MAJOR}/bin/node" for home in NODE_HOMES)]
+    places = [
+        os.environ.get("CONCLAVE_NODE"),
+        shutil.which("node"),
+        *(f"{home}/node@{NODE_MAJOR}/bin/node" for home in NODE_HOMES),
+    ]
     for node in places:
         version = node_version(node) if node and Path(node).exists() else ()
         if version[:1] == (NODE_MAJOR,) and version >= (NODE_MAJOR, NODE_MINOR):
@@ -200,7 +298,7 @@ def need_node() -> None:
 def env(extra: dict[str, str] | None = None) -> dict[str, str]:
     e = {k: v for k, v in os.environ.items() if not k.startswith("VIRTUAL_ENV")}
     e.update(BASE_ENV)
-    if node_bin():  # first on PATH, so `node` and pnpm's scripts all get the same one
+    if node_bin():
         e["PATH"] = os.pathsep.join([str(Path(node_bin()).parent), e.get("PATH", "")])
     e["CONCLAVE_SERVICE_TOKEN"] = local_secret("CONCLAVE_SERVICE_TOKEN", "service-token")
     e["CRM_API_KEY"] = local_secret("CRM_API_KEY", "crm-key")
@@ -259,7 +357,9 @@ def start(name: str) -> None:
         return
     LOGS.mkdir(parents=True, exist_ok=True)
     log = (LOGS / f"{name}.log").open("ab")
-    proc = subprocess.Popen(cmd, cwd=ROOT / repo, env=env(extra), stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    proc = subprocess.Popen(
+        cmd, cwd=ROOT / repo, env=env(extra), stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+    )
     current[name] = proc.pid
     PIDS.write_text(json.dumps(current, indent=2))
 
@@ -298,7 +398,9 @@ def seed() -> None:
 
 def needs_seed() -> bool:
     """Only an empty or half-seeded stack: seeding again would undo what admins changed since."""
-    return SEEDING.exists() or not psql("conclave_app", "select 1 from principal where not is_service limit 1")
+    return SEEDING.exists() or not psql(
+        "conclave_app", "select 1 from principal where not is_service limit 1"
+    )
 
 
 def up(for_tests: bool = False) -> None:
@@ -306,7 +408,9 @@ def up(for_tests: bool = False) -> None:
     STATE.mkdir(exist_ok=True)
     new_token = not os.environ.get("CONCLAVE_SERVICE_TOKEN") and not (STATE / "service-token").exists()
     if new_token and any(alive(pid) for pid in pids().values()):
-        sys.exit("The running services still use the old shared token. Run `make down` first, then `make up`.")
+        sys.exit(
+            "The running services still use the old shared token. Run `make down` first, then `make up`."
+        )
     E2E_OK.unlink(missing_ok=True)
     if for_tests:
         E2E_OK.write_text(EDGE_URL)
@@ -315,9 +419,36 @@ def up(for_tests: bool = False) -> None:
         createdb(db)
     observer()
     run("conclave-core", ["uv", "run", "--no-sync", "conclave-db", "migrate"])
-    run("conclave-sandbox", ["uv", "run", "--no-sync", "conclave-store-migrate", "sandbox_mcp", "--url", f"{PG}/conclave_sandbox"])
-    for module, db in [("store1_mcp", "conclave_store1"), ("docs_mcp", "conclave_docs"), ("actions_mcp", "conclave_actions")]:
-        run("conclave-data", ["uv", "run", "--no-sync", "conclave-store-migrate", module, "--create-db", "--url", f"{PG}/{db}"])
+    run(
+        "conclave-sandbox",
+        [
+            "uv",
+            "run",
+            "--no-sync",
+            "conclave-store-migrate",
+            "sandbox_mcp",
+            "--url",
+            f"{PG}/conclave_sandbox",
+        ],
+    )
+    for module, db in [
+        ("store1_mcp", "conclave_store1"),
+        ("docs_mcp", "conclave_docs"),
+        ("actions_mcp", "conclave_actions"),
+    ]:
+        run(
+            "conclave-data",
+            [
+                "uv",
+                "run",
+                "--no-sync",
+                "conclave-store-migrate",
+                module,
+                "--create-db",
+                "--url",
+                f"{PG}/{db}",
+            ],
+        )
     web = ROOT / "conclave-edge" / "web"
     dist_index = web / "dist" / "browser" / "index.html"
     src_mtime = max(
@@ -355,7 +486,9 @@ def down() -> None:
 
 def observer() -> str:
     """A login that can read tables and activity and nothing else, for `python -m observability sql`."""
-    psql("postgres", """
+    psql(
+        "postgres",
+        """
         set client_min_messages = warning;
         do $$ begin
           if not exists (select from pg_roles where rolname = 'conclave_observer') then
@@ -364,13 +497,16 @@ def observer() -> str:
         end $$;
         alter role conclave_observer login nosuperuser nocreatedb nocreaterole nobypassrls;
         grant pg_read_all_data, pg_read_all_stats to conclave_observer;
-    """)
+    """,
+    )
     return _as("conclave_observer", "").rstrip("/")
 
 
 def obs_up() -> None:
     if not shutil.which("docker"):
-        sys.exit("docker is needed for grafana/otel-lgtm (`make obs-up`). Use `uv run --group obs python -m observability` for CLI diagnostics.")
+        sys.exit(
+            "docker is needed for grafana/otel-lgtm (`make obs-up`). Use `uv run --group obs python -m observability` for CLI diagnostics."
+        )
     subprocess.run(["docker", "compose", "-f", str(OBS_COMPOSE), "up", "-d"], cwd=PLATFORM, check=True)
     deadline = time.time() + 60
     while not grafana_healthy():
@@ -393,7 +529,9 @@ def obs_ui_healthy() -> bool:
             if r.status != 200:
                 return False
             data = json.loads(r.read(4096).decode("utf-8", errors="replace"))
-            return isinstance(data, dict) and data.get("ok") is True and data.get("service") == "conclave-obs-ui"
+            return (
+                isinstance(data, dict) and data.get("ok") is True and data.get("service") == "conclave-obs-ui"
+            )
     except (OSError, http.client.HTTPException, ValueError):
         return False
 
@@ -444,12 +582,40 @@ def obs_ui_up() -> None:
         except OSError:
             pass
     log = (LOGS / "obs-ui.log").open("ab")
-    obs_cwd = ROOT / "conclave-platform" if (ROOT / "conclave-platform" / "observability" / "server.py").is_file() else PLATFORM
+    obs_cwd = (
+        ROOT / "conclave-platform"
+        if (ROOT / "conclave-platform" / "observability" / "server.py").is_file()
+        else PLATFORM
+    )
     child_env = {k: v for k, v in os.environ.items() if not k.startswith("VIRTUAL_ENV")}
-    child_env.update(_load_stack_env(("CONCLAVE_OBS_ALLOWED_HOSTS", "CONCLAVE_OBS_TOKEN", "CONCLAVE_OBS_UI_HOST", "CONCLAVE_OBS_UI_PORT")))
+    child_env.update(
+        _load_stack_env(
+            (
+                "CONCLAVE_OBS_ALLOWED_HOSTS",
+                "CONCLAVE_OBS_TOKEN",
+                "CONCLAVE_OBS_UI_HOST",
+                "CONCLAVE_OBS_UI_PORT",
+            )
+        )
+    )
     child_env.setdefault("CONCLAVE_STATE_DIR", str(STATE))
-    cmd = ["uv", "run", "--group", "obs", "python", "-m", "observability", "serve", "--host", OBS_UI_HOST, "--port", str(OBS_UI_PORT)]
-    proc = subprocess.Popen(cmd, cwd=obs_cwd, env=child_env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    cmd = [
+        "uv",
+        "run",
+        "--group",
+        "obs",
+        "python",
+        "-m",
+        "observability",
+        "serve",
+        "--host",
+        OBS_UI_HOST,
+        "--port",
+        str(OBS_UI_PORT),
+    ]
+    proc = subprocess.Popen(
+        cmd, cwd=obs_cwd, env=child_env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+    )
     OBS_UI_PID.write_text(str(proc.pid))
     deadline = time.time() + 20
     while not obs_ui_healthy():
@@ -485,7 +651,11 @@ def obs_status() -> None:
 def status() -> None:
     for name, *_rest, check in SERVICES:
         pid = pids().get(name)
-        state = "healthy" if pid and alive(pid) and healthy(check) else ("running" if pid and alive(pid) else "stopped")
+        state = (
+            "healthy"
+            if pid and alive(pid) and healthy(check)
+            else ("running" if pid and alive(pid) else "stopped")
+        )
         print(f"  {name:14} {state}")
     obs_status()
     obs_ui_status()

@@ -17,7 +17,9 @@ if (STATE / "service-token").exists():
 def allowed(edge: str, state: Path) -> bool:
     """Whether the stack at `edge` was started for tests (`make up-e2e`), or the caller vouches for it."""
     marker = state / "e2e-ok"
-    return os.environ.get("CONCLAVE_E2E_OK") == "1" or (marker.exists() and marker.read_text().strip() == edge)
+    return os.environ.get("CONCLAVE_E2E_OK") == "1" or (
+        marker.exists() and marker.read_text().strip() == edge
+    )
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

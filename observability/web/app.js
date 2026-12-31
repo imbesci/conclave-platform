@@ -1,4 +1,3 @@
-/* Conclave Agent Plinko Observatory — Interactive Live Frontend */
 (() => {
   "use strict";
 
@@ -19,7 +18,6 @@
     cancelled: "var(--destructive)",
   };
 
-  // Crisp inline SVG micro-icons (zero system emojis)
   const SVG_ICONS = {
     play: `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><path d="M4.2 2.8l9 5.2-9 5.2V2.8z"/></svg>`,
     pause: `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor"><rect x="3.5" y="3" width="3.2" height="10" rx="1"/><rect x="9.3" y="3" width="3.2" height="10" rx="1"/></svg>`,
@@ -32,17 +30,16 @@
     space: `<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2"/><path d="M2.2 6.2h11.6"/></svg>`,
   };
 
-  // Vector paths for the 9 capability lane header icons (16x16 viewBox)
   const LANE_ICON_PATHS = [
-    `<path d="M4.5 2.5h5l3 3v8a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M9.5 2.5v3h3"/>`, // 0 Files & Docs
-    `<ellipse cx="8" cy="4.2" rx="4.8" ry="1.8"/><path d="M3.2 4.2v7.6c0 1 2.1 1.8 4.8 1.8s4.8-.8 4.8-1.8V4.2"/><path d="M3.2 8c0 1 2.1 1.8 4.8 1.8s4.8-.8 4.8-1.8"/>`, // 1 Warehouse
-    `<circle cx="6.2" cy="5.5" r="2"/><path d="M2.5 13c.4-2.1 2-3.2 3.7-3.2s3.3 1.1 3.7 3.2"/><circle cx="11.5" cy="6.2" r="1.5"/><path d="M11.5 9.8c1.1.2 2 .9 2.3 2.2"/>`, // 2 CRM
-    `<circle cx="7.2" cy="7.2" r="4.2"/><path d="M10.4 10.4L13.5 13.5"/>`, // 3 Memory & Find
-    `<rect x="2.2" y="3" width="11.6" height="10" rx="1.8"/><path d="M5 6.8l2 1.7-2 1.7M8.5 10.2h2.8"/>`, // 4 Python Sandbox
-    `<rect x="2.5" y="2.8" width="11" height="10.4" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v6.7"/>`, // 5 Office & Export
-    `<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>`, // 6 Artifacts & Apps
-    `<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-3 3-7 3"/>`, // 7 Delegate
-    `<path d="M8 2.2l4.8 1.9v3.8c0 2.9-2 5-4.8 5.9-2.8-.9-4.8-3-4.8-5.9V4.1L8 2.2z"/>`, // 8 Actions & Gates
+    `<path d="M4.5 2.5h5l3 3v8a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M9.5 2.5v3h3"/>`,
+    `<ellipse cx="8" cy="4.2" rx="4.8" ry="1.8"/><path d="M3.2 4.2v7.6c0 1 2.1 1.8 4.8 1.8s4.8-.8 4.8-1.8V4.2"/><path d="M3.2 8c0 1 2.1 1.8 4.8 1.8s4.8-.8 4.8-1.8"/>`,
+    `<circle cx="6.2" cy="5.5" r="2"/><path d="M2.5 13c.4-2.1 2-3.2 3.7-3.2s3.3 1.1 3.7 3.2"/><circle cx="11.5" cy="6.2" r="1.5"/><path d="M11.5 9.8c1.1.2 2 .9 2.3 2.2"/>`,
+    `<circle cx="7.2" cy="7.2" r="4.2"/><path d="M10.4 10.4L13.5 13.5"/>`,
+    `<rect x="2.2" y="3" width="11.6" height="10" rx="1.8"/><path d="M5 6.8l2 1.7-2 1.7M8.5 10.2h2.8"/>`,
+    `<rect x="2.5" y="2.8" width="11" height="10.4" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v6.7"/>`,
+    `<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>`,
+    `<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 2.5-3 3-7 3"/>`,
+    `<path d="M8 2.2l4.8 1.9v3.8c0 2.9-2 5-4.8 5.9-2.8-.9-4.8-3-4.8-5.9V4.1L8 2.2z"/>`,
   ];
 
   const state = {
@@ -50,13 +47,13 @@
     slots: [],
     tasks: [],
     spaces: [],
-    sidebarNav: "runs", // "runs" | "spaces"
+    sidebarNav: "runs",
     activeSpaceId: null,
     activeSpace: null,
     statusFilter: "all",
     searchQuery: "",
     checkedIds: new Set(),
-    view: "single", // "single" | "compare" | "galton"
+    view: "single",
     activeTaskId: null,
     activeTask: null,
     comparePair: null,
@@ -192,7 +189,6 @@
     wrap.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
   }
 
-  // --- Formatting & Safety Helpers ---
   function esc(s) {
     return String(s ?? "")
       .replace(/&/g, "&amp;")
@@ -257,7 +253,6 @@
     return { kind: "auto", id: val };
   }
 
-  // --- Theme ---
   function initTheme() {
     const saved = localStorage.getItem("conclave_obs_theme");
     const theme = saved || (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
@@ -276,7 +271,6 @@
     document.getElementById("btnTheme").innerHTML = next === "light" ? SVG_ICONS.moon : SVG_ICONS.sun;
   }
 
-  // --- Row / Loop Folding ---
   function buildRows(task, foldLoops) {
     const rows = [];
     for (const tr of task.turns || []) {
@@ -342,7 +336,6 @@
     return { type: "peg", rowIdx: 0, lane: rows[0]?.lanesHit[0] ?? -1 };
   }
 
-  // --- Data Loading ---
   async function loadSpaces() {
     const qs = new URLSearchParams({ limit: "80" });
     if (state.searchQuery && state.sidebarNav === "spaces") qs.set("q", state.searchQuery);
@@ -564,7 +557,6 @@
     }
   }
 
-  // --- Command Jump Autocomplete ---
   function renderJumpDropdown(query) {
     const dd = document.getElementById("jumpDropdown");
     const q = (query || "").trim().toLowerCase();
@@ -632,7 +624,6 @@
     document.getElementById("jumpDropdown").hidden = true;
   }
 
-  // --- Sidebar Rendering ---
   function updateSidebarNavUI() {
     document.querySelectorAll("#sidebarNav .nav-tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.nav === state.sidebarNav);
@@ -788,7 +779,6 @@
     });
   }
 
-  // --- Summary Card ---
   function renderSummary() {
     const el = document.getElementById("summaryCard");
 
@@ -930,7 +920,6 @@
     el.innerHTML = html;
   }
 
-  // --- SVG Geometry & Hover Tooltip ---
   const W = 744;
   const LEFT_M = 48;
   const RIGHT_M = 66;
@@ -970,7 +959,6 @@
     document.getElementById("pegTooltip").hidden = true;
   }
 
-  // --- Render Single Task Plinko Board ---
   function renderSingleBoard(task) {
     hideTooltip();
     const rows = buildRows(task, state.foldLoops);
@@ -1000,7 +988,6 @@
     document.getElementById("stepLabel").textContent =
       state.visibleStep === null ? `All (${maxStep})` : `Step ${curStep}/${maxStep}`;
 
-    // Count total hits per lane for header badges
     const laneCounts = Array(state.lanes.length).fill(0);
     for (const r of rows) {
       for (const [l, cs] of r.byLane.entries()) laneCounts[l] += cs.length;
@@ -1093,7 +1080,6 @@
       for (const s of lastPosByRole["lead"]) {
         edges.push({ step: maxStep, color: dropCol, x1: s.x, y1: s.y, x2: sx, y2: SLOT_TOP + 17, dashed: true });
       }
-      // Also connect any in-flight subagents that were aborted without returning
       if (task.outcomeSlot === "cancelled") {
         for (const [role, positions] of Object.entries(lastPosByRole)) {
           if (role === "lead") continue;
@@ -1123,10 +1109,8 @@
       </defs>
     `;
 
-    // Recessed Plinko board surface
     svg += `<rect x="${LEFT_M}" y="${BOARD_TOP - 4}" width="${PLAY_W}" height="${BOARD_H + 4}" rx="10" fill="var(--board-bg)" stroke="var(--border-strong)" stroke-width="1" />`;
 
-    // Lane Headers + Columns
     for (let c = 0; c < state.lanes.length; c++) {
       const lane = state.lanes[c];
       const x0 = LEFT_M + c * colW;
@@ -1156,7 +1140,6 @@
 
       svg += `<g class="lane-header-click" data-action="lane" data-lane="${c}">`;
       svg += `<rect x="${x0 + 3}" y="4" width="${colW - 6}" height="${HEADER_H - 10}" rx="8" fill="${pillBg}" stroke="${pillBorder}" />`;
-      // Crisp 14px vector icon centered at top of lane header
       svg += `<g transform="translate(${cx - 7}, 9) scale(0.875)" fill="none" stroke="${iconCol}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">${LANE_ICON_PATHS[c] || ""}</g>`;
       svg += `<text x="${cx}" y="35" text-anchor="middle" font-size="9.2" font-weight="600" fill="${headFill}">${esc(lane.short[0])}</text>`;
       svg += `<text x="${cx}" y="46" text-anchor="middle" font-size="9.2" font-weight="600" fill="${headFill}">${esc(lane.short[1])}</text>`;
@@ -1168,10 +1151,8 @@
       svg += `</g>`;
     }
 
-    // Top Hopper Funnel
     svg += `<path d="M ${midX - 54} ${HEADER_H - 1} L ${midX + 54} ${HEADER_H - 1} L ${midX + 19} ${BOARD_TOP - 4} L ${midX - 19} ${BOARD_TOP - 4} Z" fill="url(#hopperGrad)" stroke="var(--border-strong)" stroke-width="1" />`;
 
-    // Scalloped Plinko side walls
     for (let i = 0; i < rows.length; i++) {
       const y = rowY(i);
       if (i % 2 === 1) {
@@ -1180,7 +1161,6 @@
       }
     }
 
-    // Rows, labels, Galton deflector pins, right token bars
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       const y = rowY(i);
@@ -1208,7 +1188,6 @@
       svg += `</g>`;
     }
 
-    // Splines
     for (const e of edges) {
       if (e.step > curStep) continue;
       const isLatest = state.visibleStep !== null && e.step === curStep;
@@ -1219,11 +1198,9 @@
       svg += `<path d="${d}" fill="none" stroke="${e.color}" stroke-width="${strokeW}" stroke-opacity="${op}" stroke-linecap="round" ${e.dashed ? 'stroke-dasharray="4 3"' : ""} />`;
     }
 
-    // Hopper IN puck (cleanly on top of exiting arcs)
     svg += `<circle cx="${midX}" cy="${HEADER_H + 17}" r="9.5" fill="var(--chart-1)" stroke="var(--surface)" stroke-width="2" filter="url(#puckGlow)" />`;
     svg += `<text x="${midX}" y="${HEADER_H + 20}" text-anchor="middle" font-family="var(--font-mono)" font-size="7.5" font-weight="800" fill="#ffffff">IN</text>`;
 
-    // Parallel sync bars
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       if (i + 1 > curStep || r.lanesHit.length < 2) continue;
@@ -1232,7 +1209,6 @@
       svg += `<line x1="${laneX(r.lanesHit[0])}" y1="${y}" x2="${laneX(r.lanesHit[r.lanesHit.length - 1])}" y2="${y}" stroke="${col}" stroke-opacity="0.28" stroke-width="2" stroke-dasharray="2 3" />`;
     }
 
-    // Pegs
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
       const y = rowY(i);
@@ -1304,7 +1280,6 @@
       }
     }
 
-    // Recessed Bottom Prize Slots
     const sw = PLAY_W / state.slots.length;
     const landed = curStep >= maxStep;
     for (let s = 0; s < state.slots.length; s++) {
@@ -1314,7 +1289,6 @@
       const cx = x0 + sw / 2;
       const isHitSlot = landed && sl.id === task.outcomeSlot;
 
-      // Vertical Plinko divider fins
       svg += `<line x1="${x0}" y1="${SLOT_TOP - 3}" x2="${x0}" y2="${SLOT_TOP + SLOT_H}" stroke="var(--border-strong)" stroke-width="2" stroke-linecap="round" />`;
       if (s === state.slots.length - 1) {
         svg += `<line x1="${x0 + sw}" y1="${SLOT_TOP - 3}" x2="${x0 + sw}" y2="${SLOT_TOP + SLOT_H}" stroke="var(--border-strong)" stroke-width="2" stroke-linecap="round" />`;
@@ -1332,7 +1306,6 @@
     svg += `</svg>`;
     document.getElementById("boardWrap").innerHTML = svg;
 
-    // Bind click + live hover tooltip handlers
     document.querySelectorAll('[data-action="peg"]').forEach((el) => {
       const rIdx = Number(el.dataset.row);
       const lIdx = Number(el.dataset.lane);
@@ -1438,7 +1411,6 @@
     syncMobileChrome();
   }
 
-  // --- Compare 2x Board ---
   function renderCompareBoard() {
     hideTooltip();
     if (!state.comparePair) return;
@@ -1570,7 +1542,6 @@
     syncMobileChrome();
   }
 
-  // --- Galton Density Board ---
   function renderGaltonBoard() {
     hideTooltip();
     const g = state.galtonData;
@@ -1687,7 +1658,6 @@
     else if (state.activeTask) renderSingleBoard(state.activeTask);
   }
 
-  // --- Inspector Panel ---
   function renderInspector() {
     const el = document.getElementById("inspectorBody");
 
@@ -1876,7 +1846,6 @@
     const laneTitle = lane >= 0 ? state.lanes[lane].name : row.role === "lead" ? "Final Response" : "Subagent Report";
     const firstTurn = row.turns[0];
 
-    // Token breakdown percentages
     const tSum = Math.max(1, (row.inTokens || 0) + (row.cacheRead || 0) + (row.outTokens || 0));
     const pIn = Math.round(((row.inTokens || 0) / tSum) * 100);
     const pCache = Math.round(((row.cacheRead || 0) / tSum) * 100);
@@ -1979,7 +1948,6 @@
     });
   }
 
-  // --- Playback ---
   function stopAnim() {
     state.playing = false;
     if (state.animTimer) {
@@ -2047,7 +2015,6 @@
     centerBoardOnLane(r?.lanesHit[0] ?? -1);
   }
 
-  // --- Event Wiring & Keyboard Shortcuts ---
   function bindEvents() {
     document.getElementById("btnTheme").addEventListener("click", toggleTheme);
     document.getElementById("brandHome").addEventListener("click", () => {
@@ -2056,7 +2023,6 @@
       void clearSpaceScope();
     });
 
-    // Jump bar + autocomplete
     const jumpInput = document.getElementById("jumpInput");
     document.getElementById("jumpForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -2066,7 +2032,6 @@
     jumpInput.addEventListener("input", () => renderJumpDropdown(jumpInput.value));
     jumpInput.addEventListener("blur", () => setTimeout(hideJumpDropdown, 140));
 
-    // Sidebar Runs | Spaces nav
     document.querySelectorAll("#sidebarNav .nav-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         state.sidebarNav = tab.dataset.nav;
@@ -2156,7 +2121,6 @@
       document.getElementById("btnSpeed").textContent = state.playSpeedMs === 200 ? "2×" : "1×";
     });
 
-    // Mobile drawer, search overlay, zoom toggle, bottom sheet & thumb dock
     document.getElementById("btnMobileMenu")?.addEventListener("click", openMobileDrawer);
     document.getElementById("btnMobileContext")?.addEventListener("click", openMobileDrawer);
     document.getElementById("btnCloseDrawer")?.addEventListener("click", closeMobileOverlays);
@@ -2210,7 +2174,6 @@
       }
     });
 
-    // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
       const tag = (e.target?.tagName || "").toLowerCase();
       const inInput = tag === "input" || tag === "textarea";
@@ -2243,7 +2206,6 @@
     });
   }
 
-  // --- Bootstrap ---
   async function init() {
     initTheme();
     bindEvents();

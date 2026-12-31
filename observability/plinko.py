@@ -17,15 +17,40 @@ import psycopg
 from observability import cli
 
 LANES: list[dict[str, Any]] = [
-    {"id": 0, "name": "Files & Docs", "short": ["Files &", "Docs"], "full": "Files & Docs (room_files, docs)"},
+    {
+        "id": 0,
+        "name": "Files & Docs",
+        "short": ["Files &", "Docs"],
+        "full": "Files & Docs (room_files, docs)",
+    },
     {"id": 1, "name": "Warehouse", "short": ["Ware-", "house"], "full": "Warehouse SQL (store1)"},
     {"id": 2, "name": "CRM Notes", "short": ["CRM", "Notes"], "full": "CRM Client Notes (crm)"},
-    {"id": 3, "name": "Memory & Find", "short": ["Memory", "& Find"], "full": "Memory, Search & Tool Discovery"},
+    {
+        "id": 3,
+        "name": "Memory & Find",
+        "short": ["Memory", "& Find"],
+        "full": "Memory, Search & Tool Discovery",
+    },
     {"id": 4, "name": "Python Sandbox", "short": ["Python", "Sandbox"], "full": "Python Sandbox & Data Load"},
-    {"id": 5, "name": "Office & Export", "short": ["Office &", "Export"], "full": "Office Docs, Slides & Export"},
-    {"id": 6, "name": "Artifacts & Apps", "short": ["Artifacts", "& Apps"], "full": "Interactive Artifacts, Calcs & Diagrams"},
+    {
+        "id": 5,
+        "name": "Office & Export",
+        "short": ["Office &", "Export"],
+        "full": "Office Docs, Slides & Export",
+    },
+    {
+        "id": 6,
+        "name": "Artifacts & Apps",
+        "short": ["Artifacts", "& Apps"],
+        "full": "Interactive Artifacts, Calcs & Diagrams",
+    },
     {"id": 7, "name": "Delegate", "short": ["Dele-", "gate"], "full": "Subagent Delegation (Fork)"},
-    {"id": 8, "name": "Actions & Gates", "short": ["Actions", "& Gates"], "full": "Outbound Actions & Human Gates"},
+    {
+        "id": 8,
+        "name": "Actions & Gates",
+        "short": ["Actions", "& Gates"],
+        "full": "Outbound Actions & Human Gates",
+    },
 ]
 
 SLOTS: list[dict[str, str]] = [
@@ -49,7 +74,9 @@ def tool_lane(name: str) -> int:
         return 1
     if n.startswith("crm"):
         return 2
-    if n.startswith(("memory", "tool_search", "conclave__find_work", "conclave__needs_me", "skills", "workflow_state")):
+    if n.startswith(
+        ("memory", "tool_search", "conclave__find_work", "conclave__needs_me", "skills", "workflow_state")
+    ):
         return 3
     if n.startswith(("sandbox__office", "sandbox__export")):
         return 5
@@ -135,7 +162,15 @@ def _quick_harness_meta(task_id: str) -> dict[str, Any]:
     """Fast summary of a task's harness file for list rows."""
     p = _harness_path(task_id)
     if p is None:
-        return {"hasHarness": False, "harnessBytes": 0, "prompt": "", "turns": 0, "calls": 0, "errors": 0, "cost": 0.0}
+        return {
+            "hasHarness": False,
+            "harnessBytes": 0,
+            "prompt": "",
+            "turns": 0,
+            "calls": 0,
+            "errors": 0,
+            "cost": 0.0,
+        }
     prompt = ""
     turns = calls = errors = 0
     cost = 0.0
@@ -176,7 +211,15 @@ def _quick_harness_meta(task_id: str) -> dict[str, Any]:
                     elif kind == "pi.tool-result" and m.get("isError"):
                         errors += 1
     except OSError:
-        return {"hasHarness": False, "harnessBytes": 0, "prompt": "", "turns": 0, "calls": 0, "errors": 0, "cost": 0.0}
+        return {
+            "hasHarness": False,
+            "harnessBytes": 0,
+            "prompt": "",
+            "turns": 0,
+            "calls": 0,
+            "errors": 0,
+            "cost": 0.0,
+        }
     return {
         "hasHarness": True,
         "harnessBytes": size,
@@ -231,10 +274,11 @@ def list_tasks(
         clauses.append("(s.name ILIKE %s OR t.space_id ILIKE %s)")
         params.extend([f"%{space}%", f"%{space}%"])
     if query:
-        clauses.append("(t.task_id ILIKE %s OR s.name ILIKE %s OR t.space_id ILIKE %s OR t.purpose ILIKE %s OR t.requested_by ILIKE %s)")
+        clauses.append(
+            "(t.task_id ILIKE %s OR s.name ILIKE %s OR t.space_id ILIKE %s OR t.purpose ILIKE %s OR t.requested_by ILIKE %s)"
+        )
         params.extend([f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"])
 
-    # Fetch slightly more rows when filtering to tasks with harness transcripts on disk
     fetch_cap = min(300, cap * 3 if only_with_harness else cap)
     sql = f"""
         SELECT t.task_id, t.root_task_id, t.space_id,
@@ -253,7 +297,7 @@ def list_tasks(
                   WHERE ar.task_id IN (SELECT task_id FROM task x WHERE x.root_task_id = t.task_id)) AS artifact_count
         FROM task t
         LEFT JOIN space s ON s.space_id = t.space_id
-        WHERE {' AND '.join(clauses)}
+        WHERE {" AND ".join(clauses)}
         ORDER BY t.created_at DESC
         LIMIT %s
     """
@@ -291,7 +335,6 @@ def list_tasks(
         if len(items) >= cap:
             break
 
-    # Fallback: if Postgres is unavailable and no space filter was requested, list local harness dirs
     if not items and not rows and not space_id and not space and cli.HARNESS_DIR.exists():
         dirs = sorted(
             (d for d in cli.HARNESS_DIR.iterdir() if d.is_dir() and (d / "main.jsonl").is_file()),
@@ -342,7 +385,7 @@ def list_spaces(*, query: str = "", limit: int = 50) -> list[dict[str, Any]]:
                max(t.created_at) AS last_run_at
         FROM space s
         JOIN task t ON t.space_id = s.space_id
-        WHERE {' AND '.join(clauses)}
+        WHERE {" AND ".join(clauses)}
         GROUP BY s.space_id, s.name, s.kind, s.created_by, s.current_epoch, s.division_id, s.created_at
         ORDER BY last_run_at DESC NULLS LAST
         LIMIT %s
@@ -449,7 +492,6 @@ def build_plinko_task(task_id: str) -> dict[str, Any]:
     """Assemble the complete Plinko pegboard payload for a single ``task_id``."""
     req_id = _validate_task_id(task_id)
 
-    # Resolve child task_id -> root_task_id if harness lives on root
     trow = None
     rows = _safe_query_all(
         "conclave_app",
@@ -550,13 +592,19 @@ def build_plinko_task(task_id: str) -> dict[str, Any]:
     for r in raw_reads:
         lid = r.get("label_id")
         lname = lmap.get(int(lid), f"label:{lid}") if lid is not None else "unlabeled"
-        taints.append({"label": lid, "labelName": lname, "server": r.get("server"), "lane": tool_lane(str(r.get("server") or ""))})
+        taints.append(
+            {
+                "label": lid,
+                "labelName": lname,
+                "server": r.get("server"),
+                "lane": tool_lane(str(r.get("server") or "")),
+            }
+        )
         if lname != "room-unlabeled" and lname not in taint_names:
             taint_names.append(lname)
     if not taint_names:
         taint_names = ["unlabeled"]
 
-    # Parse Pi Durable harness JSONL
     tool_results: dict[str, dict[str, Any]] = {}
     turns: list[dict[str, Any]] = []
     prompt_text = ""
@@ -579,7 +627,6 @@ def build_plinko_task(task_id: str) -> dict[str, Any]:
             if isinstance(rec, dict):
                 parsed_records.append(rec)
 
-        # Pass 1: collect user prompts, tool results, and terminal submission status
         for rec in parsed_records:
             ts_ms = rec.get("ts")
             for w in rec.get("writes") or []:
@@ -613,7 +660,6 @@ def build_plinko_task(task_id: str) -> dict[str, Any]:
                             "ts": m.get("timestamp") or ts_ms,
                         }
 
-        # Pass 2: collect assistant turns in chronological order
         seq = 0
         for rec in parsed_records:
             for w in rec.get("writes") or []:
@@ -679,7 +725,9 @@ def build_plinko_task(task_id: str) -> dict[str, Any]:
         outcome_slot = "blocked"
     elif any(n.startswith(("artifacts__", "pages__", "scenarios__", "diagrams__")) for n in all_tool_names):
         outcome_slot = "interactive"
-    elif any(n.startswith(("sandbox__office_create", "sandbox__export")) for n in all_tool_names) or artifacts:
+    elif (
+        any(n.startswith(("sandbox__office_create", "sandbox__export")) for n in all_tool_names) or artifacts
+    ):
         outcome_slot = "deliverable"
     elif approvals:
         outcome_slot = "approved_action"

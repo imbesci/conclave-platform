@@ -76,8 +76,15 @@ def fake(tmp_path):
     def run(script: str, master: str) -> dict:
         state = json.loads(store.read_text())
         store.write_text(json.dumps({**state, "master": master}))
-        env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE_STATE": str(store), "TF": "terraform"}
-        done = subprocess.run(["bash", str(SCRIPTS / script)], check=False, env=env, capture_output=True, text=True)
+        env = {
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "FAKE_STATE": str(store),
+            "TF": "terraform",
+        }
+        done = subprocess.run(
+            ["bash", str(SCRIPTS / script)], check=False, env=env, capture_output=True, text=True
+        )
         assert done.returncode == 0, done.stderr
         return json.loads(store.read_text())
 
@@ -108,7 +115,10 @@ def test_refresh_brings_the_current_master_passwords(fake):
         ("sandbox/conclave-sandbox-db-admin", "app"),
         ("data/conclave-stores-admin", "stores"),
     ]:
-        assert value(after, secret, "url") == f"postgresql://conclave_admin:week2%2F{database}@{database}-db-endpoint.example:5432"
+        assert (
+            value(after, secret, "url")
+            == f"postgresql://conclave_admin:week2%2F{database}@{database}-db-endpoint.example:5432"
+        )
     assert after["objects"]["temporal/temporal-db"] == before["objects"]["temporal/temporal-db"]
     assert "temporal/rds-ca" in after["objects"]
     assert "elbv2.k8s.aws/pod-readiness-gate-inject=enabled" in after["labels"]
