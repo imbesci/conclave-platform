@@ -14,6 +14,13 @@ import pytest
 PLATFORM = Path(__file__).resolve().parents[1]
 
 
+def load(path: Path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class LocalStack:
     """Every module of `local_stack`, freshly imported, read as one."""
 
@@ -32,7 +39,7 @@ class LocalStack:
     def patch(self, monkeypatch, name, value):
         for module in self.modules:
             if hasattr(module, name):
-                module.patch(monkeypatch, name, value)
+                monkeypatch.setattr(module, name, value)
 
 
 @pytest.fixture
