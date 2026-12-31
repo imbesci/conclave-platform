@@ -10,10 +10,7 @@ from observability.plinko.lists import _label_name_map, _safe_query_all
 from observability.plinko.texts import _clean_trunc, _extract_text, _extract_thinking, _short_args
 
 
-def build_plinko_task(task_id: str) -> dict[str, Any]:
-    """Assemble the complete Plinko pegboard payload for a single ``task_id``."""
-    req_id = _validate_task_id(task_id)
-
+def _find_task(req_id):
     trow = None
     rows = _safe_query_all(
         "conclave_app",
@@ -86,7 +83,10 @@ def build_plinko_task(task_id: str) -> dict[str, Any]:
         """,
         (resolved_id, resolved_id),
     )
+    return trow, resolved_id, harness_file, denied_lanes, approvals
 
+
+def _load_artifacts_and_taints(resolved_id):
     artifacts = _safe_query_all(
         "conclave_app",
         """
@@ -126,16 +126,20 @@ def build_plinko_task(task_id: str) -> dict[str, Any]:
             taint_names.append(lname)
     if not taint_names:
         taint_names = ["unlabeled"]
+    return artifacts, taint_names, taints
 
-    tool_results: dict[str, dict[str, Any]] = {}
-    turns: list[dict[str, Any]] = []
-    prompt_text = ""
-    final_text = ""
-    conv_roles: dict[int, str] = {1: "lead"}
-    conv_sub_idx = 0
-    conv_prompts: dict[str, str] = {}
-    terminal_sub_status: str | None = None
 
+def _read_harness(
+    harness_file,
+    tool_results: dict[str, dict[str, Any]],
+    turns: list[dict[str, Any]],
+    prompt_text,
+    final_text,
+    conv_roles: dict[int, str],
+    conv_sub_idx,
+    conv_prompts: dict[str, str],
+    terminal_sub_status: str | None,
+):
     if harness_file is not None:
         raw_lines = harness_file.read_text(encoding="utf-8", errors="replace").splitlines()
         parsed_records: list[dict[str, Any]] = []
@@ -238,6 +242,37 @@ def build_plinko_task(task_id: str) -> dict[str, Any]:
                         "calls": calls,
                     }
                 )
+    return prompt_text, final_text, terminal_sub_status
+
+
+def build_plinko_task(task_id: str) -> dict[str, Any]:
+    """Assemble the complete Plinko pegboard payload for a single ``task_id``."""
+    req_id = _validate_task_id(task_id)
+
+    trow, resolved_id, harness_file, denied_lanes, approvals = _find_task(req_id)
+
+    artifacts, taint_names, taints = _load_artifacts_and_taints(resolved_id)
+
+    tool_results: dict[str, dict[str, Any]] = {}
+    turns: list[dict[str, Any]] = []
+    prompt_text = ""
+    final_text = ""
+    conv_roles: dict[int, str] = {1: "lead"}
+    conv_sub_idx = 0
+    conv_prompts: dict[str, str] = {}
+    terminal_sub_status: str | None = None
+
+    prompt_text, final_text, terminal_sub_status = _read_harness(
+        harness_file,
+        tool_results,
+        turns,
+        prompt_text,
+        final_text,
+        conv_roles,
+        conv_sub_idx,
+        conv_prompts,
+        terminal_sub_status,
+    )
 
     status = str(trow.get("status") or terminal_sub_status or "done")
     all_tool_names = {c["name"] for tr in turns for c in tr["calls"]}
