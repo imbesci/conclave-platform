@@ -262,7 +262,9 @@ def test_obs_server_guard_and_endpoints(tmp_path, monkeypatch):
 
         with urlopen(Request(f"http://127.0.0.1:{port}/", headers=auth_hdr)) as r:
             assert b"Agent Plinko Observatory" in r.read()
-        with urlopen(Request(f"http://127.0.0.1:{port}/assets/board/single/single-board.js", headers=auth_hdr)) as r:
+        with urlopen(
+            Request(f"http://127.0.0.1:{port}/assets/board/single/single-board.js", headers=auth_hdr)
+        ) as r:
             assert b"renderSingleBoard" in r.read()
 
         with pytest.raises(HTTPError) as exc_info:

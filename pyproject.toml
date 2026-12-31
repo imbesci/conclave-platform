@@ -17,7 +17,7 @@ obs = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "local"]
-addopts = "-q"
+addopts = "-q --import-mode=importlib"
 
 [tool.ruff]
 line-length = 110
