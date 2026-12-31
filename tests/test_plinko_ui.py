@@ -9,7 +9,8 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from observability import cli, plinko, server
+from observability import access_guard, harness_files, log_search, server
+from observability.plinko import galton, harness_meta, lanes, lists, space_runs, task_board
 
 
 def _sample_harness(path, *, with_subagent: bool = True):
@@ -182,27 +183,31 @@ def _sample_harness(path, *, with_subagent: bool = True):
 
 
 def test_tool_lane_mapping():
-    assert plinko.tool_lane("room_files__read") == 0
-    assert plinko.tool_lane("docs__search") == 0
-    assert plinko.tool_lane("store1__query") == 1
-    assert plinko.tool_lane("crm.get") == 2
-    assert plinko.tool_lane("tool_search") == 3
-    assert plinko.tool_lane("memory__search") == 3
-    assert plinko.tool_lane("sandbox__python") == 4
-    assert plinko.tool_lane("sandbox__office_create") == 5
-    assert plinko.tool_lane("artifacts__create") == 6
-    assert plinko.tool_lane("delegate") == 7
-    assert plinko.tool_lane("actions.email_send") == 8
-    assert plinko.tool_lane("conclave__start_session") == 8
+    assert lanes.tool_lane("room_files__read") == 0
+    assert lanes.tool_lane("docs__search") == 0
+    assert lanes.tool_lane("store1__query") == 1
+    assert lanes.tool_lane("crm.get") == 2
+    assert lanes.tool_lane("tool_search") == 3
+    assert lanes.tool_lane("memory__search") == 3
+    assert lanes.tool_lane("sandbox__python") == 4
+    assert lanes.tool_lane("sandbox__office_create") == 5
+    assert lanes.tool_lane("artifacts__create") == 6
+    assert lanes.tool_lane("delegate") == 7
+    assert lanes.tool_lane("actions.email_send") == 8
+    assert lanes.tool_lane("conclave__start_session") == 8
 
 
 def test_build_plinko_task_and_galton(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "HARNESS_DIR", tmp_path)
-    monkeypatch.setattr(plinko, "_safe_query_all", lambda *a, **kw: [])
+    monkeypatch.setattr(harness_files, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(harness_meta, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(lists, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(lists, "_safe_query_all", lambda *a, **kw: [])
+    monkeypatch.setattr(space_runs, "_safe_query_all", lambda *a, **kw: [])
+    monkeypatch.setattr(task_board, "_safe_query_all", lambda *a, **kw: [])
     _sample_harness(tmp_path / "t_demo_1" / "main.jsonl", with_subagent=True)
     _sample_harness(tmp_path / "t_demo_2" / "main.jsonl", with_subagent=False)
 
-    res = plinko.build_plinko_task("t_demo_1")
+    res = task_board.build_plinko_task("t_demo_1")
     assert res["taskId"] == "t_demo_1"
     assert "[REDACTED]" in res["prompt"]
     assert "secret_tok_12345678901234" not in json.dumps(res)
@@ -212,11 +217,11 @@ def test_build_plinko_task_and_galton(tmp_path, monkeypatch):
     assert res["outcomeSlot"] == "answer"
 
     with pytest.raises(ValueError):
-        plinko.build_plinko_task("../escape")
+        task_board.build_plinko_task("../escape")
     with pytest.raises(FileNotFoundError):
-        plinko.build_plinko_task("t_missing_999")
+        task_board.build_plinko_task("t_missing_999")
 
-    agg = plinko.build_galton_aggregate(["t_demo_1", "t_demo_2"])
+    agg = galton.build_galton_aggregate(["t_demo_1", "t_demo_2"])
     assert agg["taskCount"] == 2
     assert agg["totalCalls"] == 6
     assert agg["totalErrors"] == 2
@@ -224,13 +229,17 @@ def test_build_plinko_task_and_galton(tmp_path, monkeypatch):
 
 
 def test_obs_server_guard_and_endpoints(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "HARNESS_DIR", tmp_path)
-    monkeypatch.setattr(cli, "LOGS_DIR", tmp_path / "logs")
-    monkeypatch.setattr(plinko, "_safe_query_all", lambda *a, **kw: [])
+    monkeypatch.setattr(harness_files, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(harness_meta, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(lists, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(log_search, "LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr(lists, "_safe_query_all", lambda *a, **kw: [])
+    monkeypatch.setattr(space_runs, "_safe_query_all", lambda *a, **kw: [])
+    monkeypatch.setattr(task_board, "_safe_query_all", lambda *a, **kw: [])
     _sample_harness(tmp_path / "t_srv_1" / "main.jsonl", with_subagent=True)
 
     with pytest.raises(SystemExit):
-        server.GuardConfig("0.0.0.0", allowed_hosts=set(), token="")
+        access_guard.GuardConfig("0.0.0.0", allowed_hosts=set(), token="")
 
     httpd = server.create_server("127.0.0.1", 0, allowed_hosts=set(), token="test-secret")
     port = httpd.server_address[1]
@@ -284,7 +293,9 @@ def test_obs_server_guard_and_endpoints(tmp_path, monkeypatch):
 
 
 def test_get_space_runs_returns_all_tasks_and_children(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(harness_files, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(harness_meta, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(lists, "HARNESS_DIR", tmp_path)
     _sample_harness(tmp_path / "t_root_1" / "main.jsonl", with_subagent=True)
 
     def fake_query(_db, sql, params=()):
@@ -352,8 +363,10 @@ def test_get_space_runs_returns_all_tasks_and_children(tmp_path, monkeypatch):
             },
         ]
 
-    monkeypatch.setattr(plinko, "_safe_query_all", fake_query)
-    res = plinko.get_space_runs("ps_demo_123")
+    monkeypatch.setattr(lists, "_safe_query_all", fake_query)
+    monkeypatch.setattr(space_runs, "_safe_query_all", fake_query)
+    monkeypatch.setattr(task_board, "_safe_query_all", fake_query)
+    res = space_runs.get_space_runs("ps_demo_123")
     assert res["space"]["spaceId"] == "ps_demo_123"
     assert res["space"]["rootTaskCount"] == 2
     assert res["space"]["subagentCount"] == 1

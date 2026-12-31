@@ -1,3 +1,3 @@
-from observability.cli import main
+from observability.command_line import main
 
 raise SystemExit(main())

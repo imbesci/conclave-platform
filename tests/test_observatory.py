@@ -10,7 +10,20 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from observability import cli
+from observability import (
+    audit_files,
+    command_line,
+    databases,
+    harness_files,
+    investigating,
+    log_search,
+    safe_paths,
+    sandbox_files,
+    scrubbing,
+    trace_ids,
+    trace_rows,
+    trace_tree,
+)
 
 PG = os.environ.get("CONCLAVE_TEST_PG", "").rstrip("/")
 PLATFORM = Path(__file__).resolve().parents[1]
@@ -37,20 +50,22 @@ def test_compose_files_bind_loopback_and_harden_grafana():
 
 
 def test_secret_scrubbing_and_path_jail(tmp_path):
-    assert cli.scrub_text("Authorization: Bearer secret_token_1234567890") == "Authorization: [REDACTED]"
-    assert cli.scrub_obj({"api_key": "abc", "nested": {"password": "pw", "ok": "hi"}}) == {
+    assert (
+        scrubbing.scrub_text("Authorization: Bearer secret_token_1234567890") == "Authorization: [REDACTED]"
+    )
+    assert scrubbing.scrub_obj({"api_key": "abc", "nested": {"password": "pw", "ok": "hi"}}) == {
         "api_key": "[REDACTED]",
         "nested": {"password": "[REDACTED]", "ok": "hi"},
     }
     inside = tmp_path / "a.txt"
     inside.write_text("ok")
-    assert cli.safe_resolve_under(tmp_path, "a.txt") == inside.resolve()
+    assert safe_paths.safe_resolve_under(tmp_path, "a.txt") == inside.resolve()
     with pytest.raises(ValueError, match="escapes"):
-        cli.safe_resolve_under(tmp_path, "../outside.txt")
+        safe_paths.safe_resolve_under(tmp_path, "../outside.txt")
 
 
 def test_sandbox_workspace_excludes_ctl_case_traversal_and_symlinks(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "SANDBOX_DIR", tmp_path)
+    monkeypatch.setattr(sandbox_files, "SANDBOX_DIR", tmp_path)
     sbx = tmp_path / "sbx_1"
     (sbx / "ctl").mkdir(parents=True)
     (sbx / "ctl" / "secret.key").write_text("do-not-read")
@@ -64,29 +79,29 @@ def test_sandbox_workspace_excludes_ctl_case_traversal_and_symlinks(tmp_path, mo
     (old / "ctl" / "token.txt").write_text("secret-ctl")
     (old / "ok.txt").write_text("visible")
 
-    assert [f["rel_path"] for f in cli.list_sandbox_files("sbx_1")] == ["out.txt"]
-    assert [f["rel_path"] for f in cli.list_sandbox_files("sbx_old")] == ["ok.txt"]
-    assert cli.read_sandbox_file("sbx_1", "out.txt")["content"] == "[REDACTED]"
+    assert [f["rel_path"] for f in sandbox_files.list_sandbox_files("sbx_1")] == ["out.txt"]
+    assert [f["rel_path"] for f in sandbox_files.list_sandbox_files("sbx_old")] == ["ok.txt"]
+    assert sandbox_files.read_sandbox_file("sbx_1", "out.txt")["content"] == "[REDACTED]"
 
     for bad_id in (".", "..", "sbx_1/ctl", "../sbx_1"):
         with pytest.raises(ValueError):
-            cli.list_sandbox_files(bad_id)
+            sandbox_files.list_sandbox_files(bad_id)
         with pytest.raises(ValueError):
-            cli.read_sandbox_file(bad_id, "secret.key")
+            sandbox_files.read_sandbox_file(bad_id, "secret.key")
 
     for bad_rel in ("link.txt", "link_in.txt"):
         with pytest.raises(FileNotFoundError):
-            cli.read_sandbox_file("sbx_1", bad_rel)
+            sandbox_files.read_sandbox_file("sbx_1", bad_rel)
     with pytest.raises(FileNotFoundError):
-        cli.read_sandbox_file("sbx_old", "CTL/token.txt")
+        sandbox_files.read_sandbox_file("sbx_old", "CTL/token.txt")
     with pytest.raises(FileNotFoundError):
-        cli.read_sandbox_file("sbx_old", "ctl/token.txt")
+        sandbox_files.read_sandbox_file("sbx_old", "ctl/token.txt")
     with pytest.raises(FileNotFoundError):
-        cli.read_sandbox_file("sbx_1", "../ctl/secret.key")
+        sandbox_files.read_sandbox_file("sbx_1", "../ctl/secret.key")
 
 
 def test_harness_jsonl_summary_tolerates_malformed_lines(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "HARNESS_DIR", tmp_path)
+    monkeypatch.setattr(harness_files, "HARNESS_DIR", tmp_path)
     tdir = tmp_path / "task_1"
     tdir.mkdir()
     lines = [
@@ -140,7 +155,7 @@ def test_harness_jsonl_summary_tolerates_malformed_lines(tmp_path, monkeypatch):
         ),
     ]
     (tdir / "main.jsonl").write_text("\n".join(lines))
-    stats = cli.harness_stats()
+    stats = harness_files.harness_stats()
     assert stats["totals"]["harness_tasks"] == 1
     assert stats["totals"]["turns"] == 2
     assert stats["totals"]["tool_calls"] == 1
@@ -149,52 +164,55 @@ def test_harness_jsonl_summary_tolerates_malformed_lines(tmp_path, monkeypatch):
 
 
 def test_worm_chain_verification_detects_tamper_and_missing_anchor(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "AUDIT_DIR", tmp_path)
+    monkeypatch.setattr(audit_files, "AUDIT_DIR", tmp_path)
     b1_path = tmp_path / "batch1.jsonl"
     b1_bytes = b'{"op":"test"}\n'
     b1_path.write_bytes(b1_bytes)
-    h1 = "sha256:" + hashlib.sha256(cli.GENESIS_HASH.encode() + b"\n" + b1_bytes).hexdigest()
+    h1 = "sha256:" + hashlib.sha256(audit_files.GENESIS_HASH.encode() + b"\n" + b1_bytes).hexdigest()
     rows = [
         {
             "batch_seq": 1,
             "export_id": "exp_1",
             "record_count": 1,
-            "prev_hash": cli.GENESIS_HASH,
+            "prev_hash": audit_files.GENESIS_HASH,
             "bundle_hash": h1,
             "s3_uri": f"file://{b1_path}",
         }
     ]
-    monkeypatch.setattr(cli, "query_all", lambda db, sql, params=(): rows)
+    monkeypatch.setattr(audit_files, "query_all", lambda db, sql, params=(): rows)
+    monkeypatch.setattr(databases, "query_all", lambda db, sql, params=(): rows)
+    monkeypatch.setattr(sandbox_files, "query_all", lambda db, sql, params=(): rows)
+    monkeypatch.setattr(trace_rows, "query_all", lambda db, sql, params=(): rows)
 
-    missing = cli.verify_worm_chain()
+    missing = audit_files.verify_worm_chain()
     assert missing["verified"] is False and missing["anchor_ok"] is False
 
     (tmp_path / "head.json").write_text(json.dumps({"batch_seq": 1, "bundle_hash": h1}))
-    assert cli.verify_worm_chain()["verified"] is True
+    assert audit_files.verify_worm_chain()["verified"] is True
 
     b1_path.write_bytes(b'{"op":"tampered"}\n')
-    res = cli.verify_worm_chain()
+    res = audit_files.verify_worm_chain()
     assert res["verified"] is False
     assert any("tamper" in e.lower() for e in res["errors"])
 
 
 def test_cli_returns_clean_error_without_traceback(capsys):
-    rc = cli.main(["sandbox", "ls", "../escape"])
+    rc = command_line.main(["sandbox", "ls", "../escape"])
     assert rc == 1
     assert "error:" in capsys.readouterr().err
 
 
 def test_trace_and_logs_unified_investigation(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "LOGS_DIR", tmp_path / "logs")
-    monkeypatch.setattr(cli, "HARNESS_DIR", tmp_path / "harness")
-    monkeypatch.setattr(cli, "fetch_tempo_trace", lambda tid: (False, []))
+    monkeypatch.setattr(log_search, "LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr(harness_files, "HARNESS_DIR", tmp_path / "harness")
+    monkeypatch.setattr(investigating, "fetch_tempo_trace", lambda tid: (False, []))
     (tmp_path / "logs").mkdir()
     tid = "6952be24deadbeef0123456789abcdef"
-    assert cli.normalize_trace_id(tid) == tid
-    assert cli.normalize_trace_id(f"00-{tid}-0102030405060708-01") == tid
-    assert cli.normalize_trace_id("1-6952be24-deadbeef0123456789abcdef") == tid
+    assert trace_ids.normalize_trace_id(tid) == tid
+    assert trace_ids.normalize_trace_id(f"00-{tid}-0102030405060708-01") == tid
+    assert trace_ids.normalize_trace_id("1-6952be24-deadbeef0123456789abcdef") == tid
     with pytest.raises(ValueError):
-        cli.normalize_trace_id("not-a-trace")
+        trace_ids.normalize_trace_id("not-a-trace")
 
     (tmp_path / "logs" / "edge.log").write_text(
         json.dumps(
@@ -226,7 +244,7 @@ def test_trace_and_logs_unified_investigation(tmp_path, monkeypatch, capsys):
         )
         + "\n"
     )
-    report = cli.investigate_trace(f"00-{tid}-1111222233334444-01", include_db=False)
+    report = investigating.investigate_trace(f"00-{tid}-1111222233334444-01", include_db=False)
     assert report["trace_id"] == tid
     assert report["xray_trace_id"] == f"1-{tid[:8]}-{tid[8:]}"
     assert report["summary"]["services"] == ["conclave-edge-api", "conclave-session"]
@@ -235,14 +253,25 @@ def test_trace_and_logs_unified_investigation(tmp_path, monkeypatch, capsys):
     assert report["summary"]["task_ids"] == ["t_unified_1"]
     assert "secret_token_abcdefgh123456" not in json.dumps(report)
 
-    latest_one = cli.query_logs(trace_id=tid, limit=1)
+    latest_one = log_search.query_logs(trace_id=tid, limit=1)
     assert len(latest_one) == 1 and latest_one[0]["service"] == "conclave-session"
 
-    monkeypatch.setattr(cli, "query_all", lambda *a, **kw: (_ for _ in ()).throw(OSError("db unreachable")))
-    err_report = cli.investigate_trace(tid, include_db=True)
+    monkeypatch.setattr(
+        audit_files, "query_all", lambda *a, **kw: (_ for _ in ()).throw(OSError("db unreachable"))
+    )
+    monkeypatch.setattr(
+        databases, "query_all", lambda *a, **kw: (_ for _ in ()).throw(OSError("db unreachable"))
+    )
+    monkeypatch.setattr(
+        sandbox_files, "query_all", lambda *a, **kw: (_ for _ in ()).throw(OSError("db unreachable"))
+    )
+    monkeypatch.setattr(
+        trace_rows, "query_all", lambda *a, **kw: (_ for _ in ()).throw(OSError("db unreachable"))
+    )
+    err_report = investigating.investigate_trace(tid, include_db=True)
     assert err_report["summary"].get("db_errors")
 
-    tree = cli.render_trace_tree(report)
+    tree = trace_tree.render_trace_tree(report)
     assert (
         tid in tree
         and f"1-{tid[:8]}-{tid[8:]}" in tree
@@ -250,9 +279,9 @@ def test_trace_and_logs_unified_investigation(tmp_path, monkeypatch, capsys):
         and "conclave-session" in tree
     )
 
-    assert cli.main(["trace", tid, "--no-db", "--format", "tree"]) == 0
+    assert command_line.main(["trace", tid, "--no-db", "--format", "tree"]) == 0
     assert tid in capsys.readouterr().out
-    assert cli.main(["logs", "--trace-id", tid, "--level", "ERROR"]) == 0
+    assert command_line.main(["logs", "--trace-id", tid, "--level", "ERROR"]) == 0
     parsed = json.loads(capsys.readouterr().out)
     assert len(parsed) == 1 and parsed[0]["service"] == "conclave-session"
 
@@ -270,29 +299,32 @@ def test_sql_box_reads_tables_and_nothing_else(monkeypatch, tmp_path):
         with psycopg.connect(f"{PG}/observatory_test", autocommit=True) as app:
             app.execute("create table message (body text)")
             app.execute("insert into message values ('hello')")
-        monkeypatch.setattr(cli, "CONCLAVE_DATABASES", ("observatory_test",))
+        monkeypatch.setattr(command_line, "CONCLAVE_DATABASES", ("observatory_test",))
+        monkeypatch.setattr(databases, "CONCLAVE_DATABASES", ("observatory_test",))
         try:
-            monkeypatch.setattr(cli, "PG_BASE", PG)
+            monkeypatch.setattr(databases, "PG_BASE", PG)
             with pytest.raises(ValueError, match="read-only"):
-                cli.run_readonly_sql("observatory_test", "select 1")
+                databases.run_readonly_sql("observatory_test", "select 1")
 
             monkeypatch.setattr(
-                cli, "PG_BASE", f"postgresql://observatory_test_reader@{PG.rpartition('@')[2]}"
+                databases, "PG_BASE", f"postgresql://observatory_test_reader@{PG.rpartition('@')[2]}"
             )
-            assert cli.run_readonly_sql("observatory_test", "select body from message")["rows"] == [
+            assert databases.run_readonly_sql("observatory_test", "select body from message")["rows"] == [
                 {"body": "hello"}
             ]
             assert (
-                cli.run_readonly_sql("observatory_test", "select body from message", max_rows=-1)["row_count"]
+                databases.run_readonly_sql("observatory_test", "select body from message", max_rows=-1)[
+                    "row_count"
+                ]
                 == 1
             )
-            assert cli.count_rows("observatory_test", "message") == 1
+            assert databases.count_rows("observatory_test", "message") == 1
             for sql in [
                 f"select pg_read_file('{Path(file)}')",
                 f"select pg_terminate_backend({conn.info.backend_pid})",
             ]:
                 with pytest.raises(psycopg.errors.InsufficientPrivilege):
-                    cli.run_readonly_sql("observatory_test", sql)
+                    databases.run_readonly_sql("observatory_test", sql)
         finally:
             conn.execute("drop database observatory_test with (force)")
             conn.execute("drop role observatory_test_reader")

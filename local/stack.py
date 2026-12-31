@@ -17,20 +17,13 @@ from __future__ import annotations
 
 import sys
 
-from local_stack.whole import (
-    LOGS,
-    down,
-    obs_down,
-    obs_status,
-    obs_ui_down,
-    obs_ui_status,
-    obs_ui_up,
-    obs_up,
-    observer,
-    seed,
-    status,
-    up,
-)
+from local_stack.dashboard import obs_ui_down, obs_ui_status, obs_ui_up
+from local_stack.monitoring import obs_down, obs_status, obs_up
+from local_stack.observer_login import observer
+from local_stack.seeding import seed
+from local_stack.settings import LOGS
+from local_stack.status import status
+from local_stack.whole_stack import down, up
 
 
 def main() -> None:
