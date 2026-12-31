@@ -16,7 +16,7 @@ obs = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "local"]
 addopts = "-q"
 
 [tool.ruff]

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
+import pkgutil
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -11,24 +14,38 @@ import pytest
 PLATFORM = Path(__file__).resolve().parents[1]
 
 
-def load(path: Path):
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+class LocalStack:
+    """Every module of `local_stack`, freshly imported, read as one."""
+
+    def __init__(self):
+        for name in [n for n in sys.modules if n.partition(".")[0] == "local_stack"]:
+            del sys.modules[name]
+        package = importlib.import_module("local_stack")
+        self.modules = [
+            importlib.import_module(f"local_stack.{found.name}")
+            for found in pkgutil.iter_modules(package.__path__)
+        ]
+
+    def __getattr__(self, name):
+        return next(getattr(m, name) for m in self.modules if hasattr(m, name))
+
+    def patch(self, monkeypatch, name, value):
+        for module in self.modules:
+            if hasattr(module, name):
+                module.patch(monkeypatch, name, value)
 
 
 @pytest.fixture
 def stack(tmp_path, monkeypatch):
     for name in ["CONCLAVE_SERVICE_TOKEN", "CRM_API_KEY", "CONCLAVE_EDGE_AUTH"]:
         monkeypatch.delenv(name, raising=False)
-    module = load(PLATFORM / "local" / "stack.py")
-    monkeypatch.setattr(module, "STATE", tmp_path)
-    monkeypatch.setattr(module, "PIDS", tmp_path / "pids.json")
-    monkeypatch.setattr(module, "SEEDING", tmp_path / "seeding")
-    monkeypatch.setattr(module, "E2E_OK", tmp_path / "e2e-ok")
-    monkeypatch.setattr(module, "healthy", lambda check: False)
-    monkeypatch.setattr(module, "grafana_healthy", lambda: False)
+    module = LocalStack()
+    module.patch(monkeypatch, "STATE", tmp_path)
+    module.patch(monkeypatch, "PIDS", tmp_path / "pids.json")
+    module.patch(monkeypatch, "SEEDING", tmp_path / "seeding")
+    module.patch(monkeypatch, "E2E_OK", tmp_path / "e2e-ok")
+    module.patch(monkeypatch, "healthy", lambda check: False)
+    module.patch(monkeypatch, "grafana_healthy", lambda: False)
     return module
 
 
@@ -53,7 +70,7 @@ def test_services_listen_on_this_machine_only(stack):
 
 def test_only_an_empty_or_half_seeded_stack_is_seeded(stack, monkeypatch):
     people = {"found": ""}
-    monkeypatch.setattr(stack, "psql", lambda db, sql: people["found"])
+    stack.patch(monkeypatch, "psql", lambda db, sql: people["found"])
     assert stack.needs_seed()
     people["found"] = "1"
     assert not stack.needs_seed(), "a restart must not undo what admins changed"
@@ -61,7 +78,7 @@ def test_only_an_empty_or_half_seeded_stack_is_seeded(stack, monkeypatch):
     def interrupted(*_):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(stack, "run", interrupted)
+    stack.patch(monkeypatch, "run", interrupted)
     with pytest.raises(KeyboardInterrupt):
         stack.seed()
     assert stack.needs_seed(), "a seed that stopped half way runs again"
@@ -85,8 +102,8 @@ def test_agents_run_on_the_node_the_image_runs(stack, tmp_path, monkeypatch):
         (tmp_path / name).mkdir()
         (tmp_path / name / "node").write_text("")
         versions[str(tmp_path / name / "node")] = version
-    monkeypatch.setattr(stack, "node_version", lambda node: versions.get(node, ()))
-    monkeypatch.setattr(stack, "NODE_HOMES", ())
+    stack.patch(monkeypatch, "node_version", lambda node: versions.get(node, ()))
+    stack.patch(monkeypatch, "NODE_HOMES", ())
     monkeypatch.delenv("CONCLAVE_NODE", raising=False)
 
     monkeypatch.setattr(stack.shutil, "which", lambda name: str(tmp_path / "node26" / "node"))
