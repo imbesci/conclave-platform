@@ -3,11 +3,7 @@ from __future__ import annotations
 import re
 
 _TRACE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
-
-
 _TRACEPARENT_RE = re.compile(r"^[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$")
-
-
 _XRAY_TRACE_RE = re.compile(r"^1-([0-9a-f]{8})-([0-9a-f]{24})$")
 
 

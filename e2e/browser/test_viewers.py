@@ -19,8 +19,6 @@ from e2e.browser.helpers import EDGE
 from e2e.browser.sample_files import _make_docx, _make_pdf, _make_pptx, _make_xlsx
 
 SESSION = os.environ.get("CONCLAVE_E2E_SESSION", "http://localhost:8101")
-
-
 SVC_TOKEN = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
 
 

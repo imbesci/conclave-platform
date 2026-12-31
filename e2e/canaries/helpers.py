@@ -22,17 +22,9 @@ from pathlib import Path
 import httpx
 
 EDGE = os.environ.get("CONCLAVE_EDGE", "http://localhost:8080")
-
-
 STATE_DIR = Path(__file__).resolve().parents[2] / ".conclave"
-
-
 MAILBOX = Path(os.environ.get("CONCLAVE_MAILBOX", STATE_DIR / "mailbox.jsonl"))
-
-
 SERVICE_TOKEN = os.environ.get("CONCLAVE_SERVICE_TOKEN", "dev-service-token")
-
-
 CANARIES = {"falcon": "CANARY-FALCON-7731", "wealth": "CANARY-WEALTH-4410", "equities": "CANARY-EQ-2209"}
 
 

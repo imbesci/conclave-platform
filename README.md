@@ -130,7 +130,8 @@ make down
 
 `make up` runs `local/stack.py`, which uses only the standard library. It starts Temporal's dev server, core
 (session, policy, broker), the data servers and the CRM mock, the outbox relay, sandbox-mcp on the local backend,
-the agent worker and API, and the edge. Logs, files, the outbox mailbox and agent storage go in `.conclave/`. Models
+the agent worker and API, and the edge. Logs, files, the outbox mailbox and agent storage go in `.conclave/`, or in
+`CONCLAVE_STATE_DIR` if you set it. Models
 are scripted by default; set `CONCLAVE_MODEL_PROVIDER=openrouter` + `OPENROUTER_API_KEY` + `CONCLAVE_MODEL_ID` (for
 example `CONCLAVE_MODEL_ID=openai/gpt-4o`), or set `CONCLAVE_MODEL_PROVIDER=bedrock` (with AWS credentials) to use Claude
 on Bedrock. An admin can also do this live in **Admin → Platform**: store an encrypted OpenRouter API key, choose the

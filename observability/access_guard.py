@@ -6,8 +6,6 @@ from http.cookies import SimpleCookie
 from typing import Any
 
 LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
 COOKIE_NAME = "conclave_obs_ui"
 
 

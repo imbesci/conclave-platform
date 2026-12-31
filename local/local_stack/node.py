@@ -8,8 +8,6 @@ import sys
 from pathlib import Path
 
 NODE_MAJOR, NODE_MINOR = 22, 18
-
-
 NODE_HOMES = ("/opt/homebrew/opt", "/usr/local/opt")
 
 

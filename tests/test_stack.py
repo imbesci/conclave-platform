@@ -141,3 +141,15 @@ def test_obs_ui_loads_stack_env_when_unset(stack, tmp_path, monkeypatch):
     monkeypatch.setenv("CONCLAVE_OBS_TOKEN", "from-env")
     loaded2 = stack._load_stack_env(("CONCLAVE_OBS_ALLOWED_HOSTS", "CONCLAVE_OBS_TOKEN"))
     assert loaded2 == {"CONCLAVE_OBS_ALLOWED_HOSTS": "demo.ts.net"}
+
+
+def test_state_can_live_outside_the_checkout(monkeypatch, tmp_path):
+    monkeypatch.setenv("CONCLAVE_STATE_DIR", str(tmp_path))
+    settings = importlib.reload(importlib.import_module("local_stack.settings"))
+    try:
+        assert settings.PIDS == tmp_path / "pids.json"
+        assert settings.BASE_ENV["CONCLAVE_HARNESS_DIR"] == str(tmp_path / "harness")
+        assert settings.ROOT == PLATFORM.parent
+    finally:
+        monkeypatch.delenv("CONCLAVE_STATE_DIR")
+        importlib.reload(settings)

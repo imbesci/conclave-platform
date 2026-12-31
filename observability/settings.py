@@ -10,23 +10,11 @@ import os
 from pathlib import Path
 
 PLATFORM_DIR = Path(__file__).resolve().parents[1]
-
-
 STATE_DIR = Path(os.environ.get("CONCLAVE_STATE_DIR", str(PLATFORM_DIR / ".conclave"))).resolve()
-
-
 AUDIT_DIR = STATE_DIR / "audit"
-
-
 HARNESS_DIR = STATE_DIR / "harness"
-
-
 SANDBOX_DIR = STATE_DIR / "sandboxes"
-
-
 LOGS_DIR = STATE_DIR / "logs"
-
-
 OBS_PORT = int(os.environ.get("CONCLAVE_OBS_PORT", "3000"))
 
 

@@ -4,47 +4,19 @@ import os
 from pathlib import Path
 
 PLATFORM = Path(__file__).resolve().parents[2]
-
-
 ROOT = PLATFORM.parent
-
-
-STATE = PLATFORM / ".conclave"
-
-
+STATE = Path(os.environ.get("CONCLAVE_STATE_DIR", PLATFORM / ".conclave"))
 LOGS = STATE / "logs"
-
-
 PIDS = STATE / "pids.json"
-
-
 OBS_COMPOSE = PLATFORM / "docker-compose.obs.yml"
-
-
 OBS_PORT = int(os.environ.get("CONCLAVE_OBS_PORT", "3000"))
-
-
 OTLP_PORT = int(os.environ.get("CONCLAVE_OTLP_PORT", "4318"))
-
-
 OBS_UI_HOST = os.environ.get("CONCLAVE_OBS_UI_HOST", "127.0.0.1")
-
-
 OBS_UI_PORT = int(os.environ.get("CONCLAVE_OBS_UI_PORT", "8095"))
-
-
 OBS_UI_PID = STATE / "obs-ui.pid"
-
-
 PG = os.environ.get("CONCLAVE_PG", "postgresql://postgres@localhost:5432").rstrip("/")
-
-
 E2E_OK = STATE / "e2e-ok"
-
-
 SEEDING = STATE / "seeding"
-
-
 EDGE_URL = "http://localhost:8080"
 
 

@@ -13,8 +13,6 @@ from observability.access_guard import GuardConfig
 from observability.request_handler import ObsHTTPServer
 
 DEFAULT_HOST = os.environ.get("CONCLAVE_OBS_UI_HOST", "127.0.0.1")
-
-
 DEFAULT_PORT = int(os.environ.get("CONCLAVE_OBS_UI_PORT", "8095"))
 
 
