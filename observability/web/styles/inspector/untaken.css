@@ -1,0 +1,38 @@
+.counterfactuals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  padding-top: 11px;
+  border-top: 1px solid var(--border);
+}
+.cf-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  width: 100%;
+  margin-bottom: 2px;
+}
+.cf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 100ms ease;
+}
+.cf-chip:hover { border-color: var(--ring); color: var(--fg); }
+.cf-chip.locked {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--warning) 48%, transparent);
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}

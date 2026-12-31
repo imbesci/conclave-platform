@@ -1,0 +1,86 @@
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.leg-item { display: inline-flex; align-items: center; gap: 5px; }
+.leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.leg-ring { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--destructive); display: inline-block; }
+.leg-lock {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  border: 1px dashed var(--warning);
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  display: inline-block;
+}
+
+.board-stage { position: relative; }
+.board-wrap { width: 100%; overflow-x: auto; }
+svg.plinko { display: block; width: 100%; height: auto; user-select: none; }
+.peg-hit, .peg-unhit, .peg-locked, .lane-header-click, .row-band { cursor: pointer; }
+.peg-hit:hover .peg-core { filter: brightness(1.14); }
+.peg-unhit:hover .dot-core { fill: var(--fg); fill-opacity: 0.72; }
+
+.peg-tooltip {
+  position: absolute;
+  pointer-events: none;
+  z-index: 30;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 8px 10px;
+  box-shadow: var(--shadow-pop);
+  font-size: 11.5px;
+  max-width: 260px;
+  transform: translate(-50%, calc(-100% - 12px));
+}
+.peg-tooltip[hidden] { display: none; }
+.pt-head {
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.pt-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.pt-tools {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--fg-2);
+}
+
+@keyframes ripple {
+  0% { r: 9; opacity: 0.95; stroke-width: 2.6; }
+  100% { r: 24; opacity: 0; stroke-width: 0.5; }
+}
+.puck-ripple { animation: ripple 560ms ease-out forwards; }
+
+.board-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+.kbd-hints kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--fg-2);
+}

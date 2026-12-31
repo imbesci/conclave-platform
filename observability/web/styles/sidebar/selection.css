@@ -1,0 +1,44 @@
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.selection-bar[hidden] { display: none; }
+.sel-actions { display: flex; gap: 4px; }
+
+.mini-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 100ms ease;
+}
+.mini-btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+}
+.mini-btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.mini-btn.ghost:hover { color: var(--fg); }
+.mini-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.mini-btn:hover:not(:disabled):not(.ghost) { border-color: var(--ring); }

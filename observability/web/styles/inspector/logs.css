@@ -1,0 +1,26 @@
+.log-controls {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.log-row {
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  margin-bottom: 6px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+.log-row.err {
+  border-color: color-mix(in srgb, var(--destructive) 45%, transparent);
+  background: color-mix(in srgb, var(--destructive) 7%, var(--code-bg));
+}
+.log-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+.log-msg { color: var(--fg-2); word-break: break-word; }
