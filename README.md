@@ -14,6 +14,8 @@ access rule holds through every layer.
 
 Clone all six side by side.
 
+Writing code here? Follow [AGENTS.md](AGENTS.md).
+
 ## Features
 
 - **Multiplayer Human + Agent Workspaces, Multi-Session Personal Desk & Zero-Jank UI:** Collaborate live with teammates and specialist agents (`lead`, `analyst`, `researcher`, `reviewer`) across **multi-session Personal workspaces** (`+ New session`, auto-titling, inline rename/archive, live **Working** vs **Idle** grouping with `Approval` / `Review` badges), **Private** multi-person rooms, and policy-scoped **Division** spaces. Includes multi-tab online presence avatars, live typing indicators, `@`/`/`/`#` composer autocomplete, sub-50ms live token/thinking/tool-activity streaming over PG `LISTEN/NOTIFY` + SSE/WebSocket, live run steering, minimalist high-density Tailwind CSS v4 + spartan/ui Light/Dark UI, user-scoped SWR caching, skeleton loaders, and 65ms dwell-hover prefetching.
