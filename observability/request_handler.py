@@ -115,6 +115,130 @@ class ObsRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_text("Method not allowed", status=HTTPStatus.METHOD_NOT_ALLOWED)
 
+    def _send_tasks(self, qs: dict[str, list[str]]) -> None:
+        limit = int((qs.get("limit") or ["60"])[0])
+        q = (qs.get("q") or [""])[0].strip()
+        status = (qs.get("status") or [""])[0].strip()
+        space = (qs.get("space") or [""])[0].strip()
+        space_id = (qs.get("space_id") or [""])[0].strip()
+        include_empty = (qs.get("all") or ["0"])[0] in ("1", "true") or bool(space_id)
+        tasks = lists.list_tasks(
+            limit=limit,
+            query=q,
+            status=status,
+            space=space,
+            space_id=space_id,
+            only_with_harness=not include_empty,
+        )
+        self._send_json({"tasks": tasks, "lanes": lanes.LANES, "slots": lanes.SLOTS})
+
+    def _send_comparison(self, qs: dict[str, list[str]]) -> None:
+        a_id = (qs.get("a") or [""])[0].strip()
+        b_id = (qs.get("b") or [""])[0].strip()
+        if not a_id or not b_id:
+            self._send_json({"error": "pass ?a=<task_id>&b=<task_id>"}, status=HTTPStatus.BAD_REQUEST)
+            return
+        self._send_json(
+            {
+                "a": task_board.build_plinko_task(a_id),
+                "b": task_board.build_plinko_task(b_id),
+                "lanes": lanes.LANES,
+                "slots": lanes.SLOTS,
+            }
+        )
+
+    def _send_galton(self, qs: dict[str, list[str]]) -> None:
+        raw_ids = (qs.get("ids") or [""])[0].strip()
+        ids = [x.strip() for x in raw_ids.split(",") if x.strip()] if raw_ids else None
+        limit = int((qs.get("limit") or ["12"])[0])
+        space = (qs.get("space") or [""])[0].strip()
+        space_id = (qs.get("space_id") or [""])[0].strip()
+        agg = galton.build_galton_aggregate(ids, limit=limit, space=space, space_id=space_id)
+        self._send_json({"galton": agg, "lanes": lanes.LANES, "slots": lanes.SLOTS})
+
+    def _answer_api(self, path: str, qs: dict[str, list[str]]) -> bool:
+        """Answers an API path. False when there is no such path."""
+        if path == "/api/meta":
+            self._send_json(
+                {
+                    "lanes": lanes.LANES,
+                    "slots": lanes.SLOTS,
+                    "service": "conclave-obs-ui",
+                    "port": self.server.server_address[1],
+                }
+            )
+            return True
+
+        if path == "/api/spaces":
+            limit = int((qs.get("limit") or ["50"])[0])
+            q = (qs.get("q") or [""])[0].strip()
+            spaces = lists.list_spaces(query=q, limit=limit)
+            self._send_json({"spaces": spaces})
+            return True
+
+        if path.startswith("/api/spaces/"):
+            sid = unquote(path[len("/api/spaces/") :]).strip("/")
+            if sid:
+                limit = int((qs.get("limit") or ["200"])[0])
+                q = (qs.get("q") or [""])[0].strip()
+                status = (qs.get("status") or [""])[0].strip()
+                result = space_runs.get_space_runs(sid, status=status, query=q, limit=limit)
+                self._send_json({**result, "lanes": lanes.LANES, "slots": lanes.SLOTS})
+                return True
+
+        if path == "/api/tasks":
+            self._send_tasks(qs)
+            return True
+
+        if path.startswith("/api/tasks/") and path.endswith("/plinko"):
+            tid = unquote(path[len("/api/tasks/") : -len("/plinko")]).strip("/")
+            data = task_board.build_plinko_task(tid)
+            self._send_json({"task": data, "lanes": lanes.LANES, "slots": lanes.SLOTS})
+            return True
+
+        if path.startswith("/api/tasks/") and path.endswith("/logs"):
+            tid = unquote(path[len("/api/tasks/") : -len("/logs")]).strip("/")
+            harness_meta._validate_task_id(tid)
+            limit = int((qs.get("limit") or ["200"])[0])
+            logs = log_search.query_logs(task_id=tid, limit=limit)
+            self._send_json({"taskId": tid, "logs": logs})
+            return True
+
+        if path == "/api/compare":
+            self._send_comparison(qs)
+            return True
+
+        if path == "/api/galton":
+            self._send_galton(qs)
+            return True
+
+        if path == "/api/audit/verify":
+            self._send_json(audit_files.verify_worm_chain())
+            return True
+        return False
+
+    def _send_index(self) -> None:
+        index = WEB_DIR / "index.html"
+        if not index.is_file():
+            self._send_text("Frontend assets missing", status=HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+        self._send_bytes(index.read_bytes(), content_type="text/html; charset=utf-8")
+
+    def _send_asset(self, path: str) -> None:
+        rel = unquote(path[len("/assets/") :])
+        try:
+            target = safe_paths.safe_resolve_under(WEB_DIR, rel)
+        except ValueError:
+            self._send_text("Invalid asset path", status=HTTPStatus.BAD_REQUEST)
+            return
+        if not target.is_file() or target.is_symlink():
+            self._send_text("Not found", status=HTTPStatus.NOT_FOUND)
+            return
+        ctype, _ = mimetypes.guess_type(str(target))
+        self._send_bytes(
+            target.read_bytes(), content_type=(ctype or "application/octet-stream") + "; charset=utf-8"
+        )
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
@@ -134,120 +258,16 @@ class ObsRequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/":
-            index = WEB_DIR / "index.html"
-            if not index.is_file():
-                self._send_text("Frontend assets missing", status=HTTPStatus.INTERNAL_SERVER_ERROR)
-                return
-            self._send_bytes(index.read_bytes(), content_type="text/html; charset=utf-8")
+            self._send_index()
             return
 
         if path.startswith("/assets/"):
-            rel = unquote(path[len("/assets/") :])
-            try:
-                target = safe_paths.safe_resolve_under(WEB_DIR, rel)
-            except ValueError:
-                self._send_text("Invalid asset path", status=HTTPStatus.BAD_REQUEST)
-                return
-            if not target.is_file() or target.is_symlink():
-                self._send_text("Not found", status=HTTPStatus.NOT_FOUND)
-                return
-            ctype, _ = mimetypes.guess_type(str(target))
-            self._send_bytes(
-                target.read_bytes(), content_type=(ctype or "application/octet-stream") + "; charset=utf-8"
-            )
+            self._send_asset(path)
             return
 
         try:
-            if path == "/api/meta":
-                self._send_json(
-                    {
-                        "lanes": lanes.LANES,
-                        "slots": lanes.SLOTS,
-                        "service": "conclave-obs-ui",
-                        "port": self.server.server_address[1],
-                    }
-                )
+            if self._answer_api(path, qs):
                 return
-
-            if path == "/api/spaces":
-                limit = int((qs.get("limit") or ["50"])[0])
-                q = (qs.get("q") or [""])[0].strip()
-                spaces = lists.list_spaces(query=q, limit=limit)
-                self._send_json({"spaces": spaces})
-                return
-
-            if path.startswith("/api/spaces/"):
-                sid = unquote(path[len("/api/spaces/") :]).strip("/")
-                if sid:
-                    limit = int((qs.get("limit") or ["200"])[0])
-                    q = (qs.get("q") or [""])[0].strip()
-                    status = (qs.get("status") or [""])[0].strip()
-                    result = space_runs.get_space_runs(sid, status=status, query=q, limit=limit)
-                    self._send_json({**result, "lanes": lanes.LANES, "slots": lanes.SLOTS})
-                    return
-
-            if path == "/api/tasks":
-                limit = int((qs.get("limit") or ["60"])[0])
-                q = (qs.get("q") or [""])[0].strip()
-                status = (qs.get("status") or [""])[0].strip()
-                space = (qs.get("space") or [""])[0].strip()
-                space_id = (qs.get("space_id") or [""])[0].strip()
-                include_empty = (qs.get("all") or ["0"])[0] in ("1", "true") or bool(space_id)
-                tasks = lists.list_tasks(
-                    limit=limit,
-                    query=q,
-                    status=status,
-                    space=space,
-                    space_id=space_id,
-                    only_with_harness=not include_empty,
-                )
-                self._send_json({"tasks": tasks, "lanes": lanes.LANES, "slots": lanes.SLOTS})
-                return
-
-            if path.startswith("/api/tasks/") and path.endswith("/plinko"):
-                tid = unquote(path[len("/api/tasks/") : -len("/plinko")]).strip("/")
-                data = task_board.build_plinko_task(tid)
-                self._send_json({"task": data, "lanes": lanes.LANES, "slots": lanes.SLOTS})
-                return
-
-            if path.startswith("/api/tasks/") and path.endswith("/logs"):
-                tid = unquote(path[len("/api/tasks/") : -len("/logs")]).strip("/")
-                harness_meta._validate_task_id(tid)
-                limit = int((qs.get("limit") or ["200"])[0])
-                logs = log_search.query_logs(task_id=tid, limit=limit)
-                self._send_json({"taskId": tid, "logs": logs})
-                return
-
-            if path == "/api/compare":
-                a_id = (qs.get("a") or [""])[0].strip()
-                b_id = (qs.get("b") or [""])[0].strip()
-                if not a_id or not b_id:
-                    self._send_json({"error": "pass ?a=<task_id>&b=<task_id>"}, status=HTTPStatus.BAD_REQUEST)
-                    return
-                self._send_json(
-                    {
-                        "a": task_board.build_plinko_task(a_id),
-                        "b": task_board.build_plinko_task(b_id),
-                        "lanes": lanes.LANES,
-                        "slots": lanes.SLOTS,
-                    }
-                )
-                return
-
-            if path == "/api/galton":
-                raw_ids = (qs.get("ids") or [""])[0].strip()
-                ids = [x.strip() for x in raw_ids.split(",") if x.strip()] if raw_ids else None
-                limit = int((qs.get("limit") or ["12"])[0])
-                space = (qs.get("space") or [""])[0].strip()
-                space_id = (qs.get("space_id") or [""])[0].strip()
-                agg = galton.build_galton_aggregate(ids, limit=limit, space=space, space_id=space_id)
-                self._send_json({"galton": agg, "lanes": lanes.LANES, "slots": lanes.SLOTS})
-                return
-
-            if path == "/api/audit/verify":
-                self._send_json(audit_files.verify_worm_chain())
-                return
-
         except ValueError as exc:
             self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
             return

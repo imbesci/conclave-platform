@@ -17,42 +17,7 @@ from observability.settings import CONCLAVE_DATABASES
 from observability.trace_tree import render_trace_tree
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
-        prog="conclave-obs",
-        description="Unified W3C trace, structured log, WORM audit, harness, sandbox & read-only SQL inspector",
-    )
-    sub = ap.add_subparsers(dest="group", required=True)
-
-    tr = sub.add_parser(
-        "trace", help="Investigate one W3C trace_id across spans, structured logs, DB & harness"
-    )
-    tr.add_argument("trace_id", help="32-hex W3C trace_id, full traceparent, or AWS X-Ray trace ID")
-    tr.add_argument("--format", choices=("json", "tree"), default="json")
-    tr.add_argument("--no-db", action="store_true", help="skip PostgreSQL lookup")
-
-    tk = sub.add_parser(
-        "task", help="Resolve a task_id to its W3C trace(s), logs, DB records, and harness stats"
-    )
-    tk.add_argument("task_id")
-    tk.add_argument("--format", choices=("json", "tree"), default="json")
-
-    lg = sub.add_parser("logs", help="Query structured JSON logs across all local Conclave services")
-    lg.add_argument("--trace-id", default=None)
-    lg.add_argument("--task-id", default=None)
-    lg.add_argument("--service", default=None)
-    lg.add_argument("--level", default=None)
-    lg.add_argument("--event", default=None)
-    lg.add_argument("--limit", type=int, default=200)
-
-    au = sub.add_parser("audit", help="WORM audit chain verifier & bundle inspector")
-    au_s = au.add_subparsers(dest="cmd", required=True)
-    au_s.add_parser("verify")
-    au_s.add_parser("list")
-    au_cat = au_s.add_parser("cat")
-    au_cat.add_argument("rel_path")
-    au_cat.add_argument("--limit", type=int, default=200)
-
+def _parse_harness_command(argv: list[str] | None, ap, sub) -> int:
     ha = sub.add_parser("harness", help="Pi Durable harness JSONL token/cost analytics")
     ha_s = ha.add_subparsers(dest="cmd", required=True)
     ha_s.add_parser("stats")
@@ -136,6 +101,45 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, FileNotFoundError, psycopg.Error, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="conclave-obs",
+        description="Unified W3C trace, structured log, WORM audit, harness, sandbox & read-only SQL inspector",
+    )
+    sub = ap.add_subparsers(dest="group", required=True)
+
+    tr = sub.add_parser(
+        "trace", help="Investigate one W3C trace_id across spans, structured logs, DB & harness"
+    )
+    tr.add_argument("trace_id", help="32-hex W3C trace_id, full traceparent, or AWS X-Ray trace ID")
+    tr.add_argument("--format", choices=("json", "tree"), default="json")
+    tr.add_argument("--no-db", action="store_true", help="skip PostgreSQL lookup")
+
+    tk = sub.add_parser(
+        "task", help="Resolve a task_id to its W3C trace(s), logs, DB records, and harness stats"
+    )
+    tk.add_argument("task_id")
+    tk.add_argument("--format", choices=("json", "tree"), default="json")
+
+    lg = sub.add_parser("logs", help="Query structured JSON logs across all local Conclave services")
+    lg.add_argument("--trace-id", default=None)
+    lg.add_argument("--task-id", default=None)
+    lg.add_argument("--service", default=None)
+    lg.add_argument("--level", default=None)
+    lg.add_argument("--event", default=None)
+    lg.add_argument("--limit", type=int, default=200)
+
+    au = sub.add_parser("audit", help="WORM audit chain verifier & bundle inspector")
+    au_s = au.add_subparsers(dest="cmd", required=True)
+    au_s.add_parser("verify")
+    au_s.add_parser("list")
+    au_cat = au_s.add_parser("cat")
+    au_cat.add_argument("rel_path")
+    au_cat.add_argument("--limit", type=int, default=200)
+
+    return _parse_harness_command(argv, ap, sub)
 
 
 if __name__ == "__main__":

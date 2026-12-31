@@ -28,60 +28,9 @@ def _label_name_map() -> dict[int, str]:
     return out
 
 
-def list_tasks(
-    *,
-    limit: int = 50,
-    query: str = "",
-    status: str = "",
-    space: str = "",
-    space_id: str = "",
-    only_with_harness: bool = True,
+def _shape_task_rows(
+    query: str, space: str, space_id: str, only_with_harness: bool, cap, rows
 ) -> list[dict[str, Any]]:
-    """Return recent Conclave root tasks enriched with subagent/policy/harness counts."""
-    cap = max(1, min(int(limit), 200))
-    clauses = ["t.parent_task_id IS NULL"]
-    params: list[Any] = []
-    if space_id:
-        sid = _validate_task_id(space_id)
-        clauses.append("t.space_id = %s")
-        params.append(sid)
-    if status and status != "all":
-        clauses.append("t.status = %s")
-        params.append(status)
-    if space:
-        clauses.append("(s.name ILIKE %s OR t.space_id ILIKE %s)")
-        params.extend([f"%{space}%", f"%{space}%"])
-    if query:
-        clauses.append(
-            "(t.task_id ILIKE %s OR s.name ILIKE %s OR t.space_id ILIKE %s OR t.purpose ILIKE %s OR t.requested_by ILIKE %s)"
-        )
-        params.extend([f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"])
-
-    fetch_cap = min(300, cap * 3 if only_with_harness else cap)
-    sql = f"""
-        SELECT t.task_id, t.root_task_id, t.space_id,
-               COALESCE(s.name, 'Personal') AS space_name,
-               COALESCE(s.kind, 'personal') AS space_kind,
-               t.agent_role, t.purpose, t.status, t.requested_by,
-               t.created_at, t.ended_at, t.trace_id,
-               EXTRACT(EPOCH FROM (COALESCE(t.ended_at, now()) - t.created_at))::float AS duration_sec,
-               (SELECT count(*) FROM task c WHERE c.root_task_id = t.task_id AND c.task_id != t.task_id) AS child_count,
-               (SELECT count(*) FROM token_mint_log m
-                  WHERE m.task_id IN (SELECT task_id FROM task x WHERE x.root_task_id = t.task_id)
-                    AND m.decision != 'allowed') AS deny_count,
-               (SELECT count(*) FROM approval a
-                  WHERE a.task_id IN (SELECT task_id FROM task x WHERE x.root_task_id = t.task_id)) AS approval_count,
-               (SELECT count(*) FROM artifact ar
-                  WHERE ar.task_id IN (SELECT task_id FROM task x WHERE x.root_task_id = t.task_id)) AS artifact_count
-        FROM task t
-        LEFT JOIN space s ON s.space_id = t.space_id
-        WHERE {" AND ".join(clauses)}
-        ORDER BY t.created_at DESC
-        LIMIT %s
-    """
-    params.append(fetch_cap)
-    rows = _safe_query_all("conclave_app", sql, tuple(params))
-
     items: list[dict[str, Any]] = []
     for r in rows:
         tid = str(r["task_id"])
@@ -146,6 +95,63 @@ def list_tasks(
                 }
             )
     return items
+
+
+def list_tasks(
+    *,
+    limit: int = 50,
+    query: str = "",
+    status: str = "",
+    space: str = "",
+    space_id: str = "",
+    only_with_harness: bool = True,
+) -> list[dict[str, Any]]:
+    """Return recent Conclave root tasks enriched with subagent/policy/harness counts."""
+    cap = max(1, min(int(limit), 200))
+    clauses = ["t.parent_task_id IS NULL"]
+    params: list[Any] = []
+    if space_id:
+        sid = _validate_task_id(space_id)
+        clauses.append("t.space_id = %s")
+        params.append(sid)
+    if status and status != "all":
+        clauses.append("t.status = %s")
+        params.append(status)
+    if space:
+        clauses.append("(s.name ILIKE %s OR t.space_id ILIKE %s)")
+        params.extend([f"%{space}%", f"%{space}%"])
+    if query:
+        clauses.append(
+            "(t.task_id ILIKE %s OR s.name ILIKE %s OR t.space_id ILIKE %s OR t.purpose ILIKE %s OR t.requested_by ILIKE %s)"
+        )
+        params.extend([f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%", f"%{query}%"])
+
+    fetch_cap = min(300, cap * 3 if only_with_harness else cap)
+    sql = f"""
+        SELECT t.task_id, t.root_task_id, t.space_id,
+               COALESCE(s.name, 'Personal') AS space_name,
+               COALESCE(s.kind, 'personal') AS space_kind,
+               t.agent_role, t.purpose, t.status, t.requested_by,
+               t.created_at, t.ended_at, t.trace_id,
+               EXTRACT(EPOCH FROM (COALESCE(t.ended_at, now()) - t.created_at))::float AS duration_sec,
+               (SELECT count(*) FROM task c WHERE c.root_task_id = t.task_id AND c.task_id != t.task_id) AS child_count,
+               (SELECT count(*) FROM token_mint_log m
+                  WHERE m.task_id IN (SELECT task_id FROM task x WHERE x.root_task_id = t.task_id)
+                    AND m.decision != 'allowed') AS deny_count,
+               (SELECT count(*) FROM approval a
+                  WHERE a.task_id IN (SELECT task_id FROM task x WHERE x.root_task_id = t.task_id)) AS approval_count,
+               (SELECT count(*) FROM artifact ar
+                  WHERE ar.task_id IN (SELECT task_id FROM task x WHERE x.root_task_id = t.task_id)) AS artifact_count
+        FROM task t
+        LEFT JOIN space s ON s.space_id = t.space_id
+        WHERE {" AND ".join(clauses)}
+        ORDER BY t.created_at DESC
+        LIMIT %s
+    """
+    params.append(fetch_cap)
+    rows = _safe_query_all("conclave_app", sql, tuple(params))
+
+    return _shape_task_rows(query, space, space_id, only_with_harness, cap, rows)
 
 
 def list_spaces(*, query: str = "", limit: int = 50) -> list[dict[str, Any]]:

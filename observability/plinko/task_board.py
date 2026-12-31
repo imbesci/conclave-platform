@@ -129,6 +129,73 @@ def _load_artifacts_and_taints(resolved_id):
     return artifacts, taint_names, taints
 
 
+def _read_events(
+    tool_results: dict[str, dict[str, Any]],
+    turns: list[dict[str, Any]],
+    final_text,
+    conv_roles: dict[int, str],
+    conv_sub_idx,
+    parsed_records: list[dict[str, Any]],
+):
+    seq = 0
+    for rec in parsed_records:
+        for w in rec.get("writes") or []:
+            if not isinstance(w, dict) or w.get("type") != "entry":
+                continue
+            val = w.get("value")
+            if not isinstance(val, dict) or val.get("kind") != "pi.assistant":
+                continue
+            cid = int(val.get("conversationId") or 1)
+            if cid not in conv_roles:
+                conv_sub_idx += 1
+                conv_roles[cid] = f"subagent-{conv_sub_idx}"
+            mlist = val.get("model")
+            m = mlist[0] if isinstance(mlist, list) and mlist and isinstance(mlist[0], dict) else None
+            if not m:
+                continue
+            content = m.get("content") or []
+            usage = m.get("usage") if isinstance(m.get("usage"), dict) else {}
+            cobj = usage.get("cost") if isinstance(usage.get("cost"), dict) else {}
+            calls: list[dict[str, Any]] = []
+            for c in content if isinstance(content, list) else []:
+                if isinstance(c, dict) and c.get("type") == "toolCall":
+                    tcid = str(c.get("id") or "")
+                    tr = tool_results.get(tcid, {})
+                    cname = str(c.get("name") or "unknown")
+                    calls.append(
+                        {
+                            "id": tcid,
+                            "name": cname,
+                            "lane": tool_lane(cname),
+                            "args": _short_args(c.get("arguments") or {}),
+                            "isError": bool(tr.get("isError", False)),
+                            "resultPreview": str(tr.get("preview") or ""),
+                        }
+                    )
+            txt = scrubbing.scrub_text(_extract_text(content).strip())
+            if cid == 1 and txt and not calls:
+                final_text = _clean_trunc(txt, 240)
+            seq += 1
+            turns.append(
+                {
+                    "seq": seq,
+                    "convId": cid,
+                    "role": conv_roles[cid],
+                    "model": str(m.get("model") or ""),
+                    "ts": m.get("timestamp"),
+                    "tokens": harness_files._safe_int(usage.get("totalTokens")),
+                    "inTokens": harness_files._safe_int(usage.get("input")),
+                    "outTokens": harness_files._safe_int(usage.get("output")),
+                    "cacheRead": harness_files._safe_int(usage.get("cacheRead")),
+                    "cost": round(harness_files._safe_float(cobj.get("total")), 5),
+                    "thinking": _extract_thinking(content),
+                    "textPreview": _clean_trunc(txt, 180) if txt else "",
+                    "calls": calls,
+                }
+            )
+    return final_text
+
+
 def _read_harness(
     harness_file,
     tool_results: dict[str, dict[str, Any]],
@@ -186,62 +253,7 @@ def _read_harness(
                             "ts": m.get("timestamp") or ts_ms,
                         }
 
-        seq = 0
-        for rec in parsed_records:
-            for w in rec.get("writes") or []:
-                if not isinstance(w, dict) or w.get("type") != "entry":
-                    continue
-                val = w.get("value")
-                if not isinstance(val, dict) or val.get("kind") != "pi.assistant":
-                    continue
-                cid = int(val.get("conversationId") or 1)
-                if cid not in conv_roles:
-                    conv_sub_idx += 1
-                    conv_roles[cid] = f"subagent-{conv_sub_idx}"
-                mlist = val.get("model")
-                m = mlist[0] if isinstance(mlist, list) and mlist and isinstance(mlist[0], dict) else None
-                if not m:
-                    continue
-                content = m.get("content") or []
-                usage = m.get("usage") if isinstance(m.get("usage"), dict) else {}
-                cobj = usage.get("cost") if isinstance(usage.get("cost"), dict) else {}
-                calls: list[dict[str, Any]] = []
-                for c in content if isinstance(content, list) else []:
-                    if isinstance(c, dict) and c.get("type") == "toolCall":
-                        tcid = str(c.get("id") or "")
-                        tr = tool_results.get(tcid, {})
-                        cname = str(c.get("name") or "unknown")
-                        calls.append(
-                            {
-                                "id": tcid,
-                                "name": cname,
-                                "lane": tool_lane(cname),
-                                "args": _short_args(c.get("arguments") or {}),
-                                "isError": bool(tr.get("isError", False)),
-                                "resultPreview": str(tr.get("preview") or ""),
-                            }
-                        )
-                txt = scrubbing.scrub_text(_extract_text(content).strip())
-                if cid == 1 and txt and not calls:
-                    final_text = _clean_trunc(txt, 240)
-                seq += 1
-                turns.append(
-                    {
-                        "seq": seq,
-                        "convId": cid,
-                        "role": conv_roles[cid],
-                        "model": str(m.get("model") or ""),
-                        "ts": m.get("timestamp"),
-                        "tokens": harness_files._safe_int(usage.get("totalTokens")),
-                        "inTokens": harness_files._safe_int(usage.get("input")),
-                        "outTokens": harness_files._safe_int(usage.get("output")),
-                        "cacheRead": harness_files._safe_int(usage.get("cacheRead")),
-                        "cost": round(harness_files._safe_float(cobj.get("total")), 5),
-                        "thinking": _extract_thinking(content),
-                        "textPreview": _clean_trunc(txt, 180) if txt else "",
-                        "calls": calls,
-                    }
-                )
+        final_text = _read_events(tool_results, turns, final_text, conv_roles, conv_sub_idx, parsed_records)
     return prompt_text, final_text, terminal_sub_status
 
 
