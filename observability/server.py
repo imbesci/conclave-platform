@@ -1,7 +1,7 @@
 """Lightweight, hardened HTTP frontend service for Conclave Agent Plinko observability.
 
 Runs on its own port (default ``127.0.0.1:8095``) using only the Python standard library + psycopg
-(via ``observability.cli`` and ``observability.plinko``). Enforces Host-header allowlisting against
+(via ``observability.databases`` and ``observability.plinko``). Enforces Host-header allowlisting against
 DNS rebinding and optional ``CONCLAVE_OBS_TOKEN`` authentication when exposed beyond loopback.
 """
 

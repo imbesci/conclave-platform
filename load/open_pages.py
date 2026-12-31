@@ -7,7 +7,7 @@
 
 ``run`` opens pages as the web app does (its two live connections, and what it asks for again and again) against an edge
 with dev sign-in, waits until they have settled, and counts the database's transactions and statements for a while. What
-the services do on their own is measured first and taken off. The times below follow web/src/App.tsx; change them together.
+the services do on their own is measured first and taken off. The times below follow web/src/app in conclave-edge; change them together.
 Pages do some things only every five minutes, hence the long wait before the count. Not counted: with Entra sign-in, each
 person's groups are also looked up again about once a minute. It needs `pg_stat_statements` for the statements. Never point it at a database anybody uses: `seed` writes to it.
 """

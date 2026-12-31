@@ -16,7 +16,7 @@ This guide walks step by step through deploying Conclave to an AWS account (test
 | **Data Plane** | `store1-mcp`, `docs-mcp`, `crm-mcp`, `actions-mcp`, `actions-relay`, optional `crm-mock` + opt-in POC seed Job | `data` |
 | **Sandbox Plane** | `conclave-sandbox-mcp`, `conclave-sandbox-reaper`, Envoy egress proxy + Agent Sandbox Fargate warm pool | `sandbox`, `sandboxes` |
 | **Agent Plane** | Temporal Server + `conclave-agents-worker` (KMS payload codec, Bedrock Claude) + `conclave-agents-api` | `temporal`, `agents` |
-| **Edge & Observability** | Internal HTTPS OIDC ALB → `conclave-edge-api` (Angular UI + API), OpenTelemetry Collector → AWS X-Ray | `edge`, `observability` |
+| **Edge & Observability** | Internal HTTPS OIDC ALB → `conclave-edge-api` (React UI + API), OpenTelemetry Collector → AWS X-Ray | `edge`, `observability` |
 
 ---
 

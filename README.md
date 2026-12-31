@@ -43,7 +43,7 @@ Clone all six side by side.
 flowchart TB
   subgraph Edge["1. Entry & Edge Plane (ns: edge · conclave-edge)"]
     direction LR
-    UI["Angular 22 SPA + Internal OIDC ALB"]
+    UI["React SPA + Internal OIDC ALB"]
     Bridge["Teams Bridge (HMAC-SHA256)"]
     EdgeAPI["conclave-edge-api (SSE, Citations, Lineage, Approvals)"]
     UI --> EdgeAPI
